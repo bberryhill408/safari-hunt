@@ -1,5 +1,6 @@
 import * as THREE from '../lib/three.module.min.js';
-import { buildWorld, ground, riverX, riverDist, collide, WATER, lerp, noise } from './world.js';
+import { buildWorld, ground, riverX, riverDist, collide, boom, cover, THICKETS, WATER, lerp } from './world.js';
+import { SUN, time, reach, peek, contactMaterial } from './materials.js';
 import { createAnimals, turn } from './animals.js';
 import { SPECIES } from './species.js';
 import { buildHunter, buildTruck } from './actors.js';
@@ -10,16 +11,36 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
 let ratio = Math.min(devicePixelRatio || 1, 2); renderer.setPixelRatio(ratio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog('#e6cda0', 90, 330);
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog('#dcb98a', 70, 420);
 const camera = new THREE.PerspectiveCamera(60, 1, .15, 1000);
-scene.add(new THREE.HemisphereLight('#dfe9f2', '#b89a68', 2.1));
-const sun = new THREE.DirectionalLight('#ffe0ad', 3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 160 }); sun.shadow.bias = -.002; sun.shadow.normalBias = .06;
+scene.add(new THREE.HemisphereLight('#c4d8ee', '#94744a', 1.45));
+const sun = new THREE.DirectionalLight('#ffd6a0', 3.7); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 190 }); sun.shadow.bias = -.002; sun.shadow.normalBias = .06;
 scene.add(sun, sun.target);
 
 const world = buildWorld(scene), animals = createAnimals(scene), hunter = buildHunter(), truck = buildTruck();
 scene.add(hunter.root, truck.root);
+{ // Ambient reflections come from the same sky the player sees.
+  const pm = new THREE.PMREMGenerator(renderer), s = new THREE.Scene(), floor = new THREE.Mesh(new THREE.CircleGeometry(650, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#8a6a3e' })); floor.position.y = -20;
+  s.add(world.sky, floor); scene.environment = pm.fromScene(s, 0, 1, 900).texture; scene.environmentIntensity = .55; scene.add(world.sky); pm.dispose();
+}
+const blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), contactMaterial(), animals.all.length + 2); blobs.frustumCulled = false; scene.add(blobs);
+const slot = new THREE.Object3D(), upv = new THREE.Vector3(0, 1, 0), tn = new THREE.Vector3(), spinQ = new THREE.Quaternion();
+/** Soft contact shadows under everything that moves. */
+function contact() {
+  let n = 0; const put = (x, z, yaw, w, l) => { tn.set(ground(x - .7, z) - ground(x + .7, z), 1.4, ground(x, z - .7) - ground(x, z + .7)).normalize(); slot.position.set(x, ground(x, z) + .045, z); slot.quaternion.setFromUnitVectors(upv, tn).multiply(spinQ.setFromAxisAngle(upv, yaw)); slot.scale.set(w, 1, l); slot.updateMatrix(); blobs.setMatrixAt(n++, slot.matrix); };
+  for (const a of animals.all) if (a.root.visible && a.p.distanceToSquared(camera.position) < 14400 && !(a.kind === 'crocodile' && a.p.y < WATER)) put(a.p.x, a.p.z, a.yaw, a.model.radius * 1.15 * a.scale, a.model.length * .62 * a.scale);
+  put(car.p.x, car.p.z, car.yaw, 1.45, 2.7); if (!game.driving) put(man.p.x, man.p.z, 0, .5, .5); blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
+}
+const dustTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), k = g.createRadialGradient(32, 32, 0, 32, 32, 32); k.addColorStop(0, '#fff'); k.addColorStop(.4, '#fff8'); k.addColorStop(1, '#fff0'); g.fillStyle = k; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const dust = Array.from({ length: 26 }, () => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: '#c99f6b', transparent: true, depthWrite: false, opacity: 0 })); m.visible = false; m.userData = { t: 0, v: new THREE.Vector3() }; scene.add(m); return m; }); let dustT = 0;
+function kick(x, z, size, power) { const m = dust.find(d => d.userData.t <= 0); if (!m) return; m.visible = true; m.userData.t = 1; m.userData.size = size; m.userData.power = power; m.position.set(x, ground(x, z) + .2, z); m.userData.v.set(Math.random() - .5, .5 + Math.random() * .5, Math.random() - .5); }
+function moveDust(dt) {
+  if ((dustT -= dt) < 0) { dustT = .06; const v = Math.abs(car.v); if (game.driving && v > 5 && riverDist(car.p.x, car.p.z) > 13) for (const s of [.8, -.8]) kick(car.p.x - Math.sin(car.yaw) * 1.6 + Math.cos(car.yaw) * s, car.p.z - Math.cos(car.yaw) * 1.6 - Math.sin(car.yaw) * s, 1 + v * .07, Math.min(.42, v * .02)); for (const a of animals.all) if (a.speed > 7 && !a.dead && Math.random() < .18 && a.p.distanceToSquared(camera.position) < 2500) kick(a.p.x, a.p.z, .7, .25); }
+  for (const m of dust) if (m.userData.t > 0) { const u = m.userData; u.t -= dt * 1.1; m.position.addScaledVector(u.v, dt); m.scale.setScalar(u.size * (2.2 - u.t * 1.5)); m.material.opacity = Math.max(0, u.t * u.power); if (u.t <= 0) m.visible = false; }
+}
 
 const man = { p: hunter.root.position, yaw: 0, speed: 0, phase: 0, hp: 100, calm: 0, y: 0 };
 const car = { p: truck.root.position, yaw: 0, v: 0, steer: 0, spin: 0, vy: 0, y: 0, pitch: 0, roll: 0 };
@@ -197,17 +218,18 @@ function moveCamera(dt) {
   cam.dist = lerp(cam.dist, D ? 8.6 + Math.abs(car.v) * .06 : gun.aim ? 1.7 : 4, k); cam.side = lerp(cam.side, D ? 0 : gun.aim ? .55 : .75, k); cam.fov = lerp(cam.fov, (D ? 62 + Math.abs(car.v) * .35 : gun.aim ? 24 : 60) * (tall ? 1.2 : 1), k);
   const P = D ? car.p : man.p, p = cam.pitch - cam.kick; fwd.set(Math.sin(cam.yaw) * Math.cos(p), -Math.sin(p), Math.cos(cam.yaw) * Math.cos(p));
   at.set(P.x - Math.cos(cam.yaw) * cam.side, P.y + (D ? 2.3 : 1.62), P.z + Math.sin(cam.yaw) * cam.side);
-  let d = cam.dist; for (let i = 0; i < 8; i++) { eye.copy(at).addScaledVector(fwd, -d); if (eye.y > ground(eye.x, eye.z) + .35) break; d *= .82; }
+  let d = cam.dist; const flat = Math.hypot(fwd.x, fwd.z) || 1; d = boom(at, -fwd.x / flat, -fwd.z / flat, d * flat) / flat; cam.now = Math.min(d, lerp(cam.now ?? d, d, Math.min(1, dt * 4))); d = cam.now; for (let i = 0; i < 8; i++) { eye.copy(at).addScaledVector(fwd, -d); if (eye.y > ground(eye.x, eye.z) + .35) break; d *= .82; }
   eye.y = Math.max(eye.y, ground(eye.x, eye.z) + .3); const q = cam.shake * .12; eye.x += (Math.random() - .5) * q; eye.y += (Math.random() - .5) * q;
-  camera.position.copy(eye); camera.lookAt(at.copy(eye).add(fwd)); if (Math.abs(camera.fov - cam.fov) > .02) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
+  peek.value = d * 1.05 + .2; camera.position.copy(eye); camera.lookAt(at.copy(eye).add(fwd)); if (Math.abs(camera.fov - cam.fov) > .02) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
 }
 
 const mc = $('map'), mg = mc.getContext('2d'); let mapT = 0;
 function drawMap() {
   const S = 220, R = 130, P = game.focus, k = S / 2 / R, c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), to = (x, z) => { x -= P.x; z -= P.z; return [S / 2 - (x * c - z * s) * k, S / 2 - (x * s + z * c) * k]; };
   mg.clearRect(0, 0, S, S); mg.save(); mg.beginPath(); mg.arc(S / 2, S / 2, S / 2, 0, 7); mg.clip(); mg.fillStyle = '#3a3420cc'; mg.fillRect(0, 0, S, S);
+  mg.fillStyle = '#55702fcc'; for (const t of THICKETS) { mg.beginPath(); mg.arc(...to(t.x, t.z), t.r * k, 0, 7); mg.fill(); }
   mg.strokeStyle = '#5fb0b8'; mg.lineWidth = 20 * k; mg.beginPath(); for (let z = P.z - 190; z < P.z + 190; z += 8) mg.lineTo(...to(riverX(z), z)); mg.stroke();
-  for (const a of animals.all) { if (a.dead && a.dead > 22) continue; const [x, y] = to(a.p.x, a.p.z); if (Math.hypot(x - S / 2, y - S / 2) > S / 2 || (a.kind === 'crocodile' && a.state !== 'attack')) continue; mg.fillStyle = a.dead ? '#8d8671' : a.spec.dmg ? '#ff6a4d' : '#f3dfa2'; mg.beginPath(); mg.arc(x, y, a.state === 'attack' ? 6 : 4, 0, 7); mg.fill(); }
+  for (const a of animals.all) { if (a.dead && a.dead > 22) continue; const [x, y] = to(a.p.x, a.p.z); if (Math.hypot(x - S / 2, y - S / 2) > S / 2 || ((a.kind === 'crocodile' || (a.kind === 'leopard' && cover(a.p.x, a.p.z) > .2)) && a.state !== 'attack' && !a.dead)) continue; mg.fillStyle = a.dead ? '#8d8671' : a.spec.dmg ? '#ff6a4d' : '#f3dfa2'; mg.beginPath(); mg.arc(x, y, a.state === 'attack' ? 6 : 4, 0, 7); mg.fill(); }
   if (!game.driving) { let [x, y] = to(car.p.x, car.p.z); const dx = x - S / 2, dy = y - S / 2, d = Math.hypot(dx, dy), m = S / 2 - 12; if (d > m) { x = S / 2 + dx / d * m; y = S / 2 + dy / d * m; } mg.fillStyle = '#9fd36a'; mg.fillRect(x - 7, y - 7, 14, 14); }
   mg.restore(); mg.fillStyle = '#fff'; mg.beginPath(); mg.moveTo(S / 2, S / 2 - 11); mg.lineTo(S / 2 + 8, S / 2 + 8); mg.lineTo(S / 2 - 8, S / 2 + 8); mg.fill();
 }
@@ -220,21 +242,24 @@ function step(dt) {
     gun.wait -= dt; if (gun.reload > 0 && (gun.reload -= dt) <= 0) { gun.ammo = 5; sfx.bolt(); hud(); } if (gun.fire) shoot();
     if ((man.calm -= dt) < 0 && man.hp < 100) man.hp = Math.min(100, man.hp + 6 * dt);
     $('hp').style.transform = `scaleX(${man.hp / 100})`; $('hpbar').classList.toggle('low', man.hp < 35);
-    $('drive').hidden = !(game.driving || nearCar()); game.speed = game.driving ? Math.abs(car.v) : man.speed;
+    $('drive').hidden = !(game.driving || nearCar()); game.zoom = gun.aim; game.speed = game.driving ? Math.abs(car.v) : man.speed;
   }
-  animals.update(dt, game); poseTruck(dt); poseHunter(dt); moveCamera(dt); world.update(clock, game.focus);
+  animals.update(dt, game); poseTruck(dt); poseHunter(dt); moveCamera(dt); world.update(game.focus); time.value = clock; contact(); moveDust(dt);
   if (mode === 'play' && !game.driving) $('cross').classList.toggle('hot', gun.aim && clock % .1 < dt ? !!aimAt().hit : gun.aim && $('cross').classList.contains('hot'));
   for (const q of puffs) if (q.t > 0) { q.t -= dt; q.v.y -= 6 * dt; q.m.position.addScaledVector(q.v, dt); q.m.material.opacity = q.t / .6; if (q.t <= 0) q.m.visible = false; }
   if (trace.visible && (trace.userData.t -= dt) < 0) trace.visible = false;
-  sun.target.position.copy(game.focus); sun.position.copy(game.focus).add(at.set(-55, 42, 50)); engine(game.driving && mode === 'play', Math.abs(car.v)); if ((mapT -= dt) < 0) { mapT = .1; drawMap(); }
+  { // Snap the shadow frustum to whole texels so edges do not shimmer.
+    const S = 84 / 2048 * 8; sun.target.position.set(Math.round(game.focus.x / S) * S, Math.round(game.focus.y), Math.round(game.focus.z / S) * S); sun.position.copy(sun.target.position).addScaledVector(SUN, 95);
+  } engine(game.driving && mode === 'play', Math.abs(car.v)); if ((mapT -= dt) < 0) { mapT = .1; drawMap(); }
 }
 let last = 0, slow = 0;
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; if (mode === 'pause' || raw <= 0) return;
   step(Math.min(raw, .05)); renderer.render(scene, camera);
   // Drop resolution on phones that cannot hold a smooth frame rate.
-  slow = lerp(slow, raw, .02); if (slow > .026 && ratio > 1 && clock > 5) { ratio = Math.max(1, ratio - .25); renderer.setPixelRatio(ratio); resize(); slow = .016; }
+  slow = lerp(slow, raw, .02); if (slow > .026 && ratio > 1 && clock > 5) { ratio = Math.max(1, ratio - .25); renderer.setPixelRatio(ratio); if (ratio < 1.5) reach.value = .7; if (ratio <= 1 && sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; } resize(); slow = .016; }
 }
 reset(); game.over = true; if (best) $('sub').textContent = `Best score: ${best}`;
 if (new URLSearchParams(location.search).has('debug')) window.dbg = { game, man, car, cam, gun, input, animals, step, setDriving, shoot, start, renderer, scene, camera, aimAt, get mode() { return mode; }, get score() { return score; }, render: () => renderer.render(scene, camera) };
+renderer.compile(scene, camera); $('go').textContent = 'Start hunting'; $('go').disabled = false;
 requestAnimationFrame(t => { last = t; frame(t); });

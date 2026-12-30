@@ -2,6 +2,8 @@ import * as THREE from '../lib/three.module.min.js';
 import { mesh, rr } from './geo.js';
 import { ground, riverDist, riverX, collide, WATER, BOUND, lerp } from './world.js';
 import { SPECIES, HERDS, model } from './species.js';
+import { surface } from './materials.js';
+import { sfx } from './audio.js';
 
 const tmp = new THREE.Vector3(), turn = (a, b, m) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + Math.max(-m, Math.min(m, d)); };
 export { turn };
@@ -12,8 +14,8 @@ class Animal {
     const m = this.model = model(kind === 'lion' && i > 0 ? 'lioness' : kind);
     this.scale = rr(.92, 1.08) * (['elephant', 'zebra', 'giraffe'].includes(kind) && i > 2 && i % 3 === 0 ? .65 : 1);
     this.root = new THREE.Group(); this.tilt = new THREE.Group(); this.root.add(this.tilt); this.tilt.scale.setScalar(this.scale);
-    this.tilt.add(mesh(m.body)); this.head = mesh(m.head); this.head.position.set(...m.pivot); this.tilt.add(this.head);
-    this.legs = m.legs.map(l => { const k = mesh(l.geo); k.position.set(l.x, l.y, l.z); this.tilt.add(k); return k; });
+    const skin = surface(m.skin); this.near = true; this.body = mesh(m.body, skin); this.tilt.add(this.body); this.head = mesh(m.head, skin); this.head.position.set(...m.pivot); this.tilt.add(this.head);
+    this.legs = m.legs.map(l => { const k = mesh(l.geo, skin); k.position.set(l.x, l.y, l.z); this.tilt.add(k); return k; });
     this.root.traverse(o => { o.userData.animal = this; }); scene.add(this.root);
     this.p = this.root.position; this.place();
   }
@@ -25,12 +27,16 @@ class Animal {
     this.yaw = rr(0, 6.28); this.hp = this.spec.hp; this.state = 'idle'; this.t = rr(0, 5); this.speed = 0; this.phase = rr(0, 6); this.graze = 0; this.dead = 0; this.cool = 0; this.lunge = 0; this.goal = null; this.pitch = 0; this.anger = 0; this.lost = 0;
     this.tilt.rotation.set(0, 0, 0); this.tilt.position.y = 0; this.root.visible = true; this.y = null;
   }
+  detail(near) {
+    if (near === this.near) return; this.near = near; const m = near ? this.model.near : this.model.far;
+    this.body.geometry = m.body; this.head.geometry = m.head; this.legs.forEach((l, i) => { l.geometry = m.legs[i].geo; });
+  }
   set(s, t = 0) { this.state = s; this.t = t; }
   provoke() { if (this.spec.dmg) { this.anger = 14; if (this.state !== 'attack') this.set('attack'); this.lost = 0; } }
 
   update(dt, g) {
     const s = this.spec, p = this.p, foe = g.focus, dx = foe.x - p.x, dz = foe.z - p.z, d = Math.hypot(dx, dz);
-    this.root.visible = d < 260;
+    this.root.visible = d < 260; this.detail(d < (this.near ? 46 : 42) * (g.zoom ? 2.2 : 1));
     if (this.dead) {
       this.dead += dt; const k = Math.min(1, this.dead / .55);
       this.tilt.rotation.z = 1.5 * k * k * this.fall; this.tilt.position.y = this.model.hit.r * .8 * this.scale * k;
@@ -92,7 +98,7 @@ class Animal {
       if (s.fear) { if (d < (g.driving ? s.fear * (.6 + Math.min(1, g.speed / 12) * .6) : g.crouch ? s.fear * .6 : s.fear)) this.herd.flee(); }
       else if (onFoot && (this.state !== 'return' || this.t < -1)) {
         if (d < r && (!croc || riverDist(foe.x, foe.z) < 21)) { this.herd.attack(g); }
-        else if (!croc && d < r * 1.7 && this.state === 'idle') { this.set('warn'); this.goal = null; g.warn(this); }
+        else if (!croc && d < r * 1.7 && this.state === 'idle' && !s.stalk) { this.set('warn'); this.goal = null; g.warn(this); }
       } else if (s.ram && g.driving && d < s.charge * .55) this.herd.attack(g, this);
     }
 
@@ -128,6 +134,10 @@ class Animal {
     this.tilt.position.y = run && !croc ? Math.abs(Math.sin(f)) * .12 * leg : 0;
     const eat = v < .15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0;
     this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
+    if (this.kind === 'baboon') {
+      // Resting baboons sit upright.
+      const k = this.graze; this.tilt.rotation.x -= k * .75; this.tilt.position.y -= k * .1; L[2].rotation.x = L[3].rotation.x = -k * .75 + L[2].rotation.x * (1 - k); L[0].rotation.x += k * .7; L[1].rotation.x += k * .7; this.head.rotation.x = k * .55; this.head.rotation.y = k * Math.sin(performance.now() * .0008 + this.fallSeed()) * .8; return;
+    }
     this.head.rotation.x = this.graze * this.model.graze + Math.sin(f * (run ? 1 : .5)) * .05 + (this.state === 'attack' ? .12 - this.lunge * .5 : 0);
     if (!eat && v < .1) this.head.rotation.y = Math.sin(performance.now() * .0006 + this.fallSeed()) * .35; else this.head.rotation.y *= .9;
   }
@@ -160,7 +170,7 @@ class Herd {
     this.kind = kind; this.x = x === 'r' ? riverX(z) : x; this.z = z; this.r = r;
     this.list = Array.from({ length: n }, (_, i) => new Animal(kind, this, i, scene));
   }
-  flee(t = 7) { for (const a of this.list) if (!a.dead && a.state !== 'flee') { a.set('flee', t + Math.random() * 3); a.jit = (Math.random() - .5) * .7; a.goal = null; } }
+  flee(t = 7) { if (this.kind === 'baboon' && this.list.some(a => !a.dead && a.state !== 'flee')) sfx.call('baboon'); for (const a of this.list) if (!a.dead && a.state !== 'flee') { a.set('flee', t + Math.random() * 3); a.jit = (Math.random() - .5) * .7; a.goal = null; } }
   attack(g, only) {
     let fresh = false;
     // Lions and hyenas attack together; heavy animals charge one at a time.

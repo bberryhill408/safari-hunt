@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Safari Hunt">
 <meta name="theme-color" content="#2a2415">
 <meta property="og:title" content="Safari Hunt">
-<meta property="og:description" content="Drive, track and hunt 16 African species. Watch out for lions, hyenas and crocodiles.">
+<meta property="og:description" content="Drive, track and hunt 17 African species. Watch out for lions, hyenas and crocodiles.">
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
 <title>Safari Hunt</title>
 <style>
@@ -55,6 +55,7 @@ body:not(.play) #hud{display:none}
 .menu #menu{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;background:linear-gradient(#0000 10%,#1c170bd9)}
 h1{font-size:clamp(34px,9vmin,64px);line-height:1;margin:0 0 8px;font-weight:800;letter-spacing:-1px}
 #menu p{margin:0 0 10px;font-size:16px;line-height:1.4;max-width:560px}
+.main:disabled{opacity:.6}
 .row{display:flex;gap:10px;margin-top:6px}
 .main{background:var(--rust);font-size:18px;padding:0 28px;min-height:52px;border-radius:12px}.row .mute{border-radius:12px;padding:0 16px}
 .paused #journal{display:block;background:#1c170bee;overflow:auto;-webkit-overflow-scrolling:touch}
@@ -78,10 +79,10 @@ li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px so
 </div>
 <div id="stick"><div id="knob"></div></div>
 <section id="menu" class="sheet">
-  <h1 id="title">Safari Hunt</h1><p id="sub">Hunt all 16 species. Lions, hyenas and crocodiles hunt back.</p>
-  <p id="how">Left thumb moves and drives. Right thumb looks around. Red dots on the map are animals that attack. Crocodiles never show until they strike.</p>
+  <h1 id="title">Safari Hunt</h1><p id="sub">Hunt all 17 species. Lions, hyenas and crocodiles hunt back.</p>
+  <p id="how">Left thumb moves and drives. Right thumb looks around. Red dots on the map are animals that attack. Crocodiles in the river and leopards in thick brush never show until they strike.</p>
   <p id="rotate">Turn your phone sideways for the best view.</p>
-  <div class="row"><button id="go" class="main">Start hunting</button><button class="mute"></button></div>
+  <div class="row"><button id="go" class="main" disabled>Loading</button><button class="mute"></button></div>
 </section>
 <section id="journal" class="sheet scroll"><header><h2>Hunting log</h2><div class="row"><button class="mute"></button><button id="resume">Resume</button></div></header><ul id="list"></ul></section>
 <script type="module" src="js/main.js"></script>

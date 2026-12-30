@@ -44,6 +44,7 @@ export const sfx = {
     if (kind === 'hyena') { for (let i = 0; i < 6; i++) tone('triangle', 480 + (i % 2) * 180, 820 - i * 40, .13, .16, i * .16); return; }
     if (kind === 'elephant') { tone('sawtooth', 380, 720, .8, .14); tone('square', 570, 1050, .8, .05); return; }
     if (kind === 'crocodile') { burst(.7, 500, 160, .6); burst(.5, 2500, 500, .4); return; }
+    if (kind === 'baboon') { for (let i = 0; i < 3; i++) { tone('sawtooth', 300, 150, .16, .16, i * .3); burst(.14, 900, 400, .3, 'bandpass', 2, i * .3); } return; }
     const low = kind === 'lion' ? 105 : kind === 'leopard' ? 140 : 80; tone('sawtooth', low, low * .55, 1.1, .3); burst(1.2, 520, 140, .55); tone('sawtooth', low * 1.1, low * .5, .7, .2, .6);
   }
 };
