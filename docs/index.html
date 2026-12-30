@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Safari Hunt">
+<meta name="theme-color" content="#2a2415">
+<meta property="og:title" content="Safari Hunt">
+<meta property="og:description" content="Drive, track and hunt 16 African species. Watch out for lions, hyenas and crocodiles.">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<title>Safari Hunt</title>
+<style>
+:root{--ink:#241f12;--sand:#f3e3b8;--rust:#c4502c;--panel:#2a2415d9;--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom);--l:env(safe-area-inset-left);--r:env(safe-area-inset-right)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#2a2415;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{position:fixed;inset:0}
+canvas#view,#pad{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+button{font:600 15px inherit;font-family:inherit;color:#fff;border:0;background:var(--panel);touch-action:none;min-height:44px}
+#hud>*{position:absolute}
+body:not(.play) #hud{display:none}
+#map{left:calc(12px + var(--l));top:calc(12px + var(--t));width:108px;height:108px;pointer-events:none}
+#top{right:calc(12px + var(--r));top:calc(12px + var(--t));display:flex;gap:8px;align-items:center}
+#score{font-size:26px;font-weight:700;text-shadow:0 1px 4px #0008;margin-right:4px;font-variant-numeric:tabular-nums}
+#top button{border-radius:10px;padding:0 14px}
+#msg{left:50%;top:calc(16px + var(--t));transform:translateX(-50%);max-width:46vw;padding:9px 14px;border-radius:10px;background:var(--panel);font-weight:600;font-size:16px;text-align:center;opacity:0;transition:opacity .25s;pointer-events:none}
+#msg.on{opacity:1}#msg.bad{background:#a63a1de6}#msg.good{background:#4d6a2ae6}
+#status{left:50%;bottom:calc(14px + var(--b));transform:translateX(-50%);width:190px;text-align:center;font-size:14px;font-weight:600;text-shadow:0 1px 3px #000a;pointer-events:none}
+#hpbar{height:9px;border-radius:5px;background:#0007;overflow:hidden;margin-top:5px}
+#hp{height:100%;background:#9bc45a;transform-origin:left}#hpbar.low #hp{background:#e5532f}
+.act{border-radius:50%;padding:0}
+#fire{right:calc(26px + var(--r));bottom:calc(32px + var(--b));width:92px;height:92px;background:#c4502ce6;font-size:18px}
+#aim{right:calc(132px + var(--r));bottom:calc(24px + var(--b));width:68px;height:68px}
+#aim.on{background:var(--sand);color:var(--ink)}
+#reload{right:calc(30px + var(--r));bottom:calc(138px + var(--b));width:68px;height:68px;font-size:13px}
+#drive{right:calc(116px + var(--r));bottom:calc(108px + var(--b));height:52px;padding:0 20px;border-radius:26px;background:var(--sand);color:var(--ink);font-size:16px}
+.driving #fire,.driving #aim,.driving #reload,.driving #cross,.driving #ammo{display:none}
+.driving #drive{right:calc(28px + var(--r));bottom:calc(40px + var(--b));height:60px;border-radius:30px;padding:0 26px}
+#cross{left:50%;top:50%;width:26px;height:26px;margin:-13px;pointer-events:none;opacity:.8}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross:before{left:12px;top:0;width:2px;height:26px;-webkit-mask:linear-gradient(#000 32%,#0000 32% 68%,#000 68%);mask:linear-gradient(#000 32%,#0000 32% 68%,#000 68%)}
+#cross:after{top:12px;left:0;height:2px;width:26px;-webkit-mask:linear-gradient(90deg,#000 32%,#0000 32% 68%,#000 68%);mask:linear-gradient(90deg,#000 32%,#0000 32% 68%,#000 68%)}
+#cross.hot:before,#cross.hot:after{background:#ff5a36}
+#marker{left:50%;top:50%;width:30px;height:30px;margin:-15px;opacity:0;pointer-events:none;background:linear-gradient(45deg,#0000 47%,#fff 47% 53%,#0000 53%),linear-gradient(-45deg,#0000 47%,#fff 47% 53%,#0000 53%)}
+#marker.on{animation:pop .4s}#marker.dead{filter:sepia(1) saturate(12) hue-rotate(-40deg)}
+@keyframes pop{0%{opacity:1;transform:scale(1.5)}100%{opacity:0;transform:scale(1)}}
+#stick{position:absolute;width:116px;height:116px;margin:-58px;border-radius:50%;border:2px solid #fff8;background:#0003;opacity:0;pointer-events:none}
+#stick.on{opacity:1}#knob{position:absolute;left:31px;top:31px;width:50px;height:50px;border-radius:50%;background:#fffc}
+#hint{left:calc(40px + var(--l));bottom:calc(40px + var(--b));font-size:14px;font-weight:600;opacity:.8;text-shadow:0 1px 3px #000a;pointer-events:none}
+#hurt{inset:0;pointer-events:none;opacity:0;transition:opacity .3s;background:#a8200e66}
+.sheet{position:absolute;inset:0;display:none;padding:calc(16px + var(--t)) calc(24px + var(--r)) calc(16px + var(--b)) calc(24px + var(--l))}
+.menu #menu{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;background:linear-gradient(#0000 10%,#1c170bd9)}
+h1{font-size:clamp(34px,9vmin,64px);line-height:1;margin:0 0 8px;font-weight:800;letter-spacing:-1px}
+#menu p{margin:0 0 10px;font-size:16px;line-height:1.4;max-width:560px}
+.row{display:flex;gap:10px;margin-top:6px}
+.main{background:var(--rust);font-size:18px;padding:0 28px;min-height:52px;border-radius:12px}.row .mute{border-radius:12px;padding:0 16px}
+.paused #journal{display:block;background:#1c170bee;overflow:auto;-webkit-overflow-scrolling:touch}
+#journal header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}#journal h2{margin:0;font-size:24px}
+#journal .mute{border-radius:10px;padding:0 14px}#resume{border-radius:10px;background:var(--rust);padding:0 20px}
+ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 28px}
+li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #fff2;font-size:16px}li.got{color:#b9dc7c}em{font-style:normal;font-size:13px;color:#ff9b7d;margin-left:4px}
+#rotate{display:none}
+@media(orientation:portrait){#rotate{display:block;color:var(--sand);font-weight:600}#msg{top:calc(130px + var(--t));max-width:86vw}#status{bottom:calc(250px + var(--b))}}
+@media(hover:hover) and (pointer:fine){#hint{display:none}}
+</style>
+</head>
+<body class="menu">
+<canvas id="view"></canvas><div id="pad"></div>
+<div id="hud">
+  <div id="hurt"></div><canvas id="map" width="220" height="220"></canvas>
+  <div id="top"><span id="score">0</span><button id="log"><span id="species"></span></button></div>
+  <div id="msg" role="status"></div><div id="cross"></div><div id="marker"></div>
+  <div id="status"><span id="ammo"></span><div id="hpbar"><div id="hp"></div></div></div>
+  <button id="aim" class="act">Aim</button><button id="fire" class="act">Fire</button><button id="reload" class="act">Reload</button><button id="drive" hidden>Drive</button>
+</div>
+<div id="stick"><div id="knob"></div></div>
+<section id="menu" class="sheet">
+  <h1 id="title">Safari Hunt</h1><p id="sub">Hunt all 16 species. Lions, hyenas and crocodiles hunt back.</p>
+  <p id="how">Left thumb moves and drives. Right thumb looks around. Red dots on the map are animals that attack. Crocodiles never show until they strike.</p>
+  <p id="rotate">Turn your phone sideways for the best view.</p>
+  <div class="row"><button id="go" class="main">Start hunting</button><button class="mute"></button></div>
+</section>
+<section id="journal" class="sheet scroll"><header><h2>Hunting log</h2><div class="row"><button class="mute"></button><button id="resume">Resume</button></div></header><ul id="list"></ul></section>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
