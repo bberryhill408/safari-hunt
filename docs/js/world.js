@@ -1,6 +1,9 @@
 import * as THREE from '../lib/three.module.min.js';
 import { Geo, rnd, rr, mesh } from './geo.js';
-import { surface, groundMaterial, foliage, leafTexture, skyMaterial, waterMaterial, contactMaterial, viewer } from './materials.js';
+import { surface, groundMaterial, foliage, skyMaterial, waterMaterial, contactMaterial, viewer, tex, rockMaterial, barkMaterial } from './materials.js';
+import { models, bytes, unpack } from './assets.js';
+
+export const loadFlora = () => Promise.all(['acacia', 'olive', 'rock'].map(async n => { models[n] = unpack(await bytes(n + '.bin')); }));
 
 export const SIZE = 800, BOUND = 330, WATER = -1.1;
 const N = 200, CELL = SIZE / N;
@@ -28,7 +31,7 @@ function rawHeight(x, z) {
   let h = Math.max(0, noise(x * .012 + 9, z * .012 + 4) * 9 - 2) + noise(x * .05, z * .05) * 1.1;
   h *= smooth(14, 70, d) * lerp(.15, 1, smooth(18, 60, r));
   h -= 2.6 * (1 - smooth(5, 15, d));
-  return h + smooth(BOUND, 400, r) * 22 * smooth(10, 40, d);
+  return h + smooth(BOUND, 400, r) * 10 * smooth(10, 40, d);
 }
 const H = new Float32Array((N + 1) ** 2);
 for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = rawHeight(i * CELL - SIZE / 2, j * CELL - SIZE / 2);
@@ -91,24 +94,12 @@ export function buildWorld(scene) {
   scene.add(new THREE.Mesh(wg, waterMaterial()));
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 16), skyMaterial()); sky.renderOrder = -2; scene.add(sky);
-  const far = new Geo(), peak = (x, z, r, h, base, snow) => {
-    const seg = 34, rows = 9, q = [], cb = C(base), haze = C('#d9b98f'), cs = C('#f4efe8'), k = C('#000'), p = [];
-    for (let i = 0; i <= rows; i++) for (let j = 0; j < seg; j++) { const a = j / seg * 6.283, t = i / rows, n = noise(j * .9 % seg + x, i * .8 + z) - .5, R = r * (Math.pow(1 - t, 1.35) + .09) * (1 + n * .22); p.push(new THREE.Vector3(x + Math.cos(a) * R, -20 + (h + 20) * t * (1 + n * .05), z + Math.sin(a) * R)); }
-    const tint = (x2, y, z2) => { const t = (y + 20) / (h + 20), lit = noise(Math.atan2(z2 - z, x2 - x) * 5 + 30, y * .07); k.copy(cb).multiplyScalar(.82 + lit * .36); if (snow && t + lit * .16 > .86) k.copy(cs).multiplyScalar(.82 + lit * .2); k.lerp(haze, .75 * (1 - Math.min(1, t * 1.5))); return '#' + k.getHexString(); };
-    for (let i = 0; i < rows; i++) for (let j = 0; j < seg; j++) { const a = i * seg + j, b = i * seg + (j + 1) % seg; q.push(a, a + seg, b + seg, b); far.quad(p[a], p[a + seg], p[b + seg], p[b], tint); }
-    const top = p.slice(-seg); for (let j = 1; j < seg - 1; j++) far.tri(top[0], top[j + 1], top[j], tint);
-  };
-  for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2 + rr(-.1, .1); peak(Math.sin(a) * 600, Math.cos(a) * 600, rr(70, 130), rr(22, 58), '#a5907f'); }
-  peak(-330, 490, 250, 135, '#8a8794', true);
-  const mountains = new THREE.Mesh(far.build(), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-  mountains.renderOrder = -1; mountains.material.depthWrite = false; scene.add(mountains);
-
   scatter(scene); camp(scene); treeShade(scene);
   const grass = buildGrass(scene);
-  return { sky, update(p) { viewer.value.copy(p); sky.position.set(p.x, 0, p.z); mountains.position.set(p.x, 0, p.z); grass(p); } };
+  return { sky, update(p) { viewer.value.copy(p); sky.position.set(p.x, 0, p.z); grass(p); for (const t of trees) { const far = Math.hypot(t.c.x - p.x, t.c.z - p.z) > 62; if (far !== t.isFar) { t.isFar = far; t.m.geometry = far ? t.far : t.near; t.m.castShadow = !far; } } } };
 }
 
-const shade = [];
+const shade = [], trees = [];
 function treeShade(scene) {
   const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), contactMaterial(), shade.length), o = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3();
   shade.forEach(([x, z, r], i) => { o.position.set(x, ground(x, z) + .05, z); n.set(ground(x - 1, z) - ground(x + 1, z), 2, ground(x, z - 1) - ground(x, z + 1)).normalize(); o.quaternion.setFromUnitVectors(up, n); o.scale.setScalar(r); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
@@ -121,7 +112,7 @@ function instanced(scene, parts, list, { cast = true, tint = .12, size = 130 } =
   for (const b of buckets.values()) for (const [geo, material] of parts[b[0].v % parts.length]) {
     const m = new THREE.InstancedMesh(geo, material, b.length);
     b.forEach((s, i) => { o.position.set(s.x, ground(s.x, s.z) - .12, s.z); o.rotation.set(0, s.a, 0); o.scale.set(s.s, s.s * (s.h || 1), s.s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); if (material.isMeshStandardMaterial) return; const h = hash(s.x, s.z); m.setColorAt(i, c.setRGB(1 + (h - .5) * tint * 2, 1 + (hash(s.z, s.x) - .5) * tint, 1 - h * tint)); });
-    m.castShadow = cast; m.receiveShadow = material.isMeshStandardMaterial || false; m.computeBoundingSphere(); scene.add(m);
+    m.castShadow = cast; m.receiveShadow = material.isMeshStandardMaterial || false; m.computeBoundingSphere(); scene.add(m); if (geo.userData.far) trees.push({ m, c: m.boundingSphere.center, near: geo, far: geo.userData.far, isFar: false });
   }
 }
 function spots(n, ok, scale, r, blot) {
@@ -145,57 +136,41 @@ function thicket(gap, scale, r, blot, clear = 0, inner = 0) {
   return out;
 }
 function scatter(scene) {
-  const bark = surface('bark'), rockM = surface('rock'), broad = foliage(leafTexture.broad(), { sway: .008, glow: .22 }), fine = foliage(leafTexture.fine(), { sway: .006, glow: .28 }), frond = foliage(leafTexture.frond(), { sway: .04, glow: .22, fade: 120 });
-  const limb = (g, pts, col, sides = 8) => g.loft(pts, col, { sides, smooth: 3 });
-  const acacia = [0, 1].map(() => {
-    const g = new Geo(), l = new Geo(), col = '#8a7058', h = rr(4.4, 5.4), lean = rr(-.6, .6);
-    limb(g, [[.1, -.5, 0, .5], [0, .25, 0, .3], [lean * .3, h * .4, .1, .21], [lean, h * .72, 0, .16]], col, 9);
-    for (let i = 0; i < 5; i++) {
-      const a = i * 1.257 + rr(-.3, .3), R = i ? rr(1.7, 2.7) : .3, x = lean + Math.cos(a) * R, z = Math.sin(a) * R, y = h + rr(-.15, .5);
-      limb(g, [[lean, h * .68, 0, .13], [lean + (x - lean) * .5, h * .86, z * .5, .085], [x, y + .1, z, .04]], col, 6); l.leaves(x, y + .3, z, 1.75, .42, 30, 1.45, i % 2 ? '#7f8f45' : '#8d984c');
-    }
-    return [[g.build(), bark], [l.build(true), fine]];
-  });
-  instanced(scene, acacia, spots(200, (x, z) => noise(x * .02 + 5, z * .02) > .42, [.85, 1.55], .4, 2.6));
-  const tree = [0, 1, 2].map(i => {
-    const g = new Geo(), l = new Geo(), col = i === 1 ? '#92816c' : '#7b6650', h = rr(5.6, 7);
-    limb(g, [[.15, -.5, .1, .62], [0, .3, 0, .36], [.2, h * .45, .1, .27], [0, h * .8, 0, .13]], col, 9);
-    for (let k = 0; k < 6; k++) {
-      const a = k * 1.05 + rr(-.3, .3), R = k ? rr(1.2, 2.1) : 0, x = Math.cos(a) * R, z = Math.sin(a) * R, y = h * (k ? rr(.62, .95) : 1.05), w = rr(1.25, 1.75);
-      if (k) limb(g, [[.12, h * .5, .05, .13], [x * .6, y - .5, z * .6, .08], [x, y, z, .03]], col, 6); l.leaves(x, y, z, w, w * .8, 30, 1.5, ['#5f7a38', '#6c843c', '#55703a'][(k + i) % 3]);
-    }
-    return [[g.build(), bark], [l.build(true), broad]];
-  });
-  instanced(scene, tree, spots(60, (x, z) => riverDist(x, z) < 36, [.85, 1.3], .5, 2.6));
-  instanced(scene, tree, thicket(6.3, [.85, 1.45], .48, 3, 1.2), { size: 70, tint: .2 });
-  const bush = [0, 1, 2].map(i => { const l = new Geo(), g = new Geo(); for (let k = 0; k < 4; k++) { const x = rr(-.6, .6), z = rr(-.6, .6); l.leaves(x, rr(.5, .8), z, .85, .65, 15, 1.05, ['#75853f', '#86894a', '#5f7638'][(i + k) % 3]); limb(g, [[x * .2, -.1, z * .2, .024], [x * .7, .5, z * .7, .009]], '#6d563f', 5); } return [[l.build(true), i === 1 ? fine : broad], [g.build(), bark]]; });
-  instanced(scene, bush, spots(260, () => true, [.7, 1.4], 0, 1.3));
-  instanced(scene, bush, thicket(3.3, [.85, 1.75], 0, 1.4, .5), { size: 70, tint: .22 });
-  const fern = new Geo(); for (let i = 0; i < 6; i++) { const a = i * 1.05, c = Math.cos(a), s = Math.sin(a), w = .75, q = [[-w, 0], [w, 0], [w, 1.3], [-w, 1.3]].map(([u, y]) => [new THREE.Vector3(c * u + s * y * .42, y * .8, s * u - c * y * .42), u / w / 2 + .5, y / 1.3]), k = C('#6f8a3e'); for (const m of [0, 1, 2, 0, 2, 3]) { const [v, u, y] = q[m]; fern.p.push(v.x, v.y, v.z); fern.n.push(0, 1, 0); const b = .4 + y * .6; fern.c.push(k.r * b, k.g * b, k.b * b); fern.a.push(u, y, 1); } }
-  instanced(scene, [[[fern.build(true), frond]]], thicket(2.5, [.55, 1.25], 0, 0), { cast: false, size: 70, tint: .25 });
+  const bark = surface('bark'), rockM = surface('rock'), limb = (g, pts, col, sides = 8) => g.loft(pts, col, { sides, smooth: 3 }), white = c => c;
+  const leaf = foliage(tex.leaves, { sway: .006, glow: .2 }), shrub = foliage(tex.bush, { sway: .012, glow: .2 }), frond = foliage(tex.fern, { sway: .03, glow: .15, fade: 120 });
+  const tree = n => { const g = models[n].geos.near; g.userData.far = models[n].geos.far; return [[g, [barkMaterial(tex[n + 0]), barkMaterial(tex[n + 1]), leaf]]]; };
+  const acacia = tree('acacia'), olive = tree('olive');
+  instanced(scene, [acacia], spots(190, (x, z) => noise(x * .02 + 5, z * .02) > .42, [1.05, 2.1], .2, 2.2), { size: 60 });
+  instanced(scene, [olive], spots(60, (x, z) => riverDist(x, z) < 36, [1, 1.7], .32, 2.4), { size: 60 });
+  instanced(scene, [olive, olive, acacia], thicket(6.3, [1.05, 1.75], .3, 2.6, 1.2), { size: 50, tint: .2 });
+  const bush = [0, 1, 2, 3].map(i => [[cards(3, 1.9, 1.9, k => [(i + k) % 4 / 4, 0, 1 / 4, 1], '#ffffff', .55), shrub]]);
+  instanced(scene, bush, spots(300, () => true, [.6, 1.25], 0, 1));
+  instanced(scene, bush, thicket(3.1, [.8, 1.6], 0, 1.2, .5), { size: 70, tint: .22 });
+  instanced(scene, [[[cards(3, 1.5, 1.5, k => [k % 2 / 2, 0, .5, 1], '#ffffff', .5), frond]]], thicket(2.6, [.5, 1.05], 0, 0), { cast: false, size: 70, tint: .25 });
 
   const baobab = new Geo(), bl = new Geo();
   baobab.loft([[0, -.6, 0, 2.1], [0, .5, 0, 1.6], [0, 2.6, 0, 1.4], [0, 5.2, 0, 1.2], [0, 6.5, 0, .6]], '#a08c7a', { sides: 14, smooth: 4 });
   for (let i = 0; i < 8; i++) { const a = i * .785, x = Math.cos(a), z = Math.sin(a), e = rr(2.8, 3.8), y = rr(7.4, 8.8); limb(baobab, [[x * .4, 5.2, z * .4, .5], [x * 1.7, 6.7, z * 1.7, .25], [x * e, y, z * e, .06]], '#a08c7a', 7); bl.leaves(x * e, y + .1, z * e, 1.1, .6, 14, 1.2, '#7c8c45'); }
-  instanced(scene, [[[baobab.build(), bark], [bl.build(true), broad]]], spots(14, (x, z) => riverDist(x, z) > 45, [.9, 1.3], 1.6, 3.4));
+  const bg = bl.build(true), bu = bg.attributes.uv; for (let i = 0; i < bu.count; i++) bu.setXY(i, bu.getX(i) / 4, bu.getY(i) / 2);
+  instanced(scene, [[[baobab.build(), bark], [bg, leaf]]], spots(14, (x, z) => riverDist(x, z) > 45, [.9, 1.3], 1.6, 3.4));
 
-  const boulder = i => { const g = new Geo(), N = 9; for (const [cx, cz, r, ry] of i ? [[0, 0, 1.05, .8], [1, .5, .6, .5]] : [[0, 0, 1.1, 1.05], [-.8, .6, .5, .4]]) { const p = (a, b) => { const y = Math.sin(b), k = Math.cos(b), n = .72 + .5 * noise(Math.cos(a) * 1.6 + 9 + i * 7, Math.sin(a) * 1.6 + y * 1.5 + 9); return new THREE.Vector3(cx + Math.cos(a) * k * r * n, y * ry * n + .15, cz + Math.sin(a) * k * r * n); }; for (let u = 0; u < N * 2; u++) for (let w = 0; w < N; w++) { const a = q => q / N * Math.PI, b = q => q / N * Math.PI - Math.PI / 2; g.quad(p(a(u), b(w)), p(a(u), b(w + 1)), p(a(u + 1), b(w + 1)), p(a(u + 1), b(w)), '#a39282'); } } return [[g.build(), rockM]]; };
-  const rocks = [boulder(0), boulder(1)];
-  instanced(scene, rocks, spots(90, (x, z) => noise(x * .03, z * .03 + 30) > .5, [.6, 1.9], .95, 1.7)); instanced(scene, rocks, thicket(15, [.6, 1.3], .95, 1.7, 1.5), { size: 70 });
+  const rocks = [[[models.rock.geos.near, rockMaterial()]]];
+  instanced(scene, rocks, spots(100, (x, z) => noise(x * .03, z * .03 + 30) > .5, [.35, 1.3], 1.15, 1.8)); instanced(scene, rocks, thicket(15, [.4, .9], 1.15, 1.8, 1.5), { size: 70 });
   const mound = new Geo(); mound.loft([[0, -.3, 0, .9], [0, .3, 0, .62], [.05, 1, 0, .42], [.1, 1.7, 0, .28], [.12, 2.2, 0, .06]], '#b0683c', { sides: 10, smooth: 3 }); mound.loft([[.3, -.2, .3, .5], [.35, .8, .35, .24], [.35, 1.2, .35, .05]], '#b0683c', { sides: 8, smooth: 3 });
   instanced(scene, [[[mound.build(), rockM]]], spots(40, () => true, [.6, 1.2], .5, 1.2));
   const log = new Geo(); limb(log, [[-1.7, .22, 0, .2], [-.4, .24, .1, .24], [1.2, .2, 0, .19], [2, .22, -.1, .12]], '#7a6753', 9); limb(log, [[.6, .3, .1, .1], [1, .8, .4, .05]], '#7a6753', 6);
   instanced(scene, [[[log.build(), bark]]], thicket(12, [.8, 1.3], .8, 1.5, 2), { size: 70 });
-  const reedM = foliage(leafTexture.grass(), { sway: .03, glow: .2 }), reeds = [];
+  const reedM = foliage(tex.grass, { sway: .03, glow: .2 }), reeds = [];
   for (let i = 0; i < 420; i++) { const z = rr(-370, 370), d = rr(9.4, 14) * (rnd() < .5 ? -1 : 1); reeds.push({ x: riverX(z) + d * Math.hypot(1, riverSlope(z)), z, a: rr(0, 6), s: rr(1.1, 1.9), h: rr(1, 1.5), v: 0 }); }
   instanced(scene, [[[tuft('#93a34e', 1), reedM]]], reeds, { cast: false, tint: .25 });
 }
-/** Crossed grass cards, darker at the root. */
-function tuft(color, w) {
+/** Upright crossed cards. `tile` gives each card's [u, v, width, height] in its sheet; `base` darkens the root. */
+function cards(n, w, h, tile, color, base) {
   const g = new Geo(), k = C(color);
-  for (let i = 0; i < 3; i++) { const a = i * 1.047, c = Math.cos(a) * w / 2, s = Math.sin(a) * w / 2, q = [[-c, -.04, -s, 0, 0], [c, -.04, s, 1, 0], [c, .9, s, 1, 1], [-c, .9, -s, 0, 1]]; for (const m of [0, 1, 2, 0, 2, 3]) { const [x, y, z, u, v] = q[m], b = .68 + v * .32; g.p.push(x, y, z); g.n.push(0, 1, 0); g.c.push(k.r * b, k.g * b, k.b * b); g.a.push(u, v, 1); } }
+  for (let i = 0; i < n; i++) { const a = i * Math.PI / n, c = Math.cos(a) * w / 2, s = Math.sin(a) * w / 2, [u0, v0, uw, vh] = tile(i), q = [[-c, 0, -s, 0, 0], [c, 0, s, 1, 0], [c, h, s, 1, 1], [-c, h, -s, 0, 1]]; for (const m of [0, 1, 2, 0, 2, 3]) { const [x, y, z, u, v] = q[m], b = base + v * (1 - base), l = Math.hypot(x * .8, 1, z * .8); g.p.push(x, y - .04, z); g.n.push(x * .8 / l, 1 / l, z * .8 / l); g.c.push(k.r * b, k.g * b, k.b * b); g.a.push(u0 + (.01 + u * .98) * uw, v0 + (.005 + v * .985) * vh, 1); } }
   return g.build(true);
 }
+const tuft = (color, w) => cards(3, w, w * .8, i => [i / 4, 0, .25, 1], color, .62);
 function camp(scene) {
   const g = new Geo({ round: .05 }), y = ground(-9, 6);
   for (const [x, z] of [[-10, 9], [-14, 3]]) {
@@ -211,7 +186,7 @@ function camp(scene) {
 }
 /** Grass follows the player on a wrapping grid, so only newly exposed cells are rebuilt. */
 function buildGrass(scene) {
-  const S = 84, STEP = 1.45, R = 58, m = new THREE.InstancedMesh(tuft('#ffffff', 1.25), foliage(leafTexture.grass(), { sway: .09, fade: R, glow: .2, thin: .45 }), S * S);
+  const S = 84, STEP = 1.45, R = 58, m = new THREE.InstancedMesh(tuft('#ffffff', 1.35), foliage(tex.grass, { sway: .09, fade: R, glow: .18, thin: .45 }), S * S);
   m.frustumCulled = false; m.receiveShadow = true; scene.add(m);
   const o = new THREE.Object3D(), c = new THREE.Color(), tip = C('#e2cf98'), lush = C('#8fa04a'), seen = new Int32Array(S * S * 2).fill(1e9); let lx = 1e9, lz = 1e9;
   return q => {
@@ -220,9 +195,9 @@ function buildGrass(scene) {
     for (let i = -S / 2; i < S / 2; i++) for (let j = -S / 2; j < S / 2; j++) {
       const a = ci + i, b = cj + j, k = (((a % S) + S) % S) * S + (((b % S) + S) % S); if (seen[k * 2] === a && seen[k * 2 + 1] === b) continue; seen[k * 2] = a; seen[k * 2 + 1] = b;
       const h1 = hash(a, b), h2 = hash(b + 50, a), x = (a + h1) * STEP, z = (b + h2) * STEP, w = cover(x, z);
-      const bare = riverDist(x, z) < 13 || Math.hypot(x, z) < 13 || (w > .1 && onTrail(x, z)) || noise(x * .16, z * .16 + 7) + h2 * .25 < .36, s = bare ? 0 : .45 + h2 * .5 + noise(x * .07, z * .07) * .45;
+      const bare = riverDist(x, z) < 13 || Math.hypot(x, z) < 13 || (w > .1 && onTrail(x, z)) || noise(x * .16, z * .16 + 7) + h2 * .25 < .27, s = bare ? 0 : .45 + h2 * .5 + noise(x * .07, z * .07) * .45;
       o.position.set(x, ground(x, z), z); o.rotation.y = h1 * 20; o.scale.set(s, s * (.75 + h1 * .5), s); o.updateMatrix();
-      m.setMatrixAt(k, o.matrix); m.setColorAt(k, groundColor(x, z, c).lerp(tip, .42 * (1 - w)).lerp(lush, w * .5).multiplyScalar(1.25 + h1 * .35));
+      m.setMatrixAt(k, o.matrix); m.setColorAt(k, groundColor(x, z, c).lerp(tip, .5 * (1 - w)).lerp(lush, w * .5).multiplyScalar(2.1 + h1 * .5));
     }
     m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
   };

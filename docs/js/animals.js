@@ -1,21 +1,23 @@
 import * as THREE from '../lib/three.module.min.js';
-import { mesh, rr } from './geo.js';
+import { rr } from './geo.js';
 import { ground, riverDist, riverX, collide, WATER, BOUND, lerp } from './world.js';
-import { SPECIES, HERDS, model } from './species.js';
-import { surface } from './materials.js';
+import { SPECIES, HERDS } from './species.js';
+import { models, skinned } from './assets.js';
 import { sfx } from './audio.js';
 
 const tmp = new THREE.Vector3(), turn = (a, b, m) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + Math.max(-m, Math.min(m, d)); };
 export { turn };
 
+/** How far each grazer lowers its head to feed. */
+const GRAZE = { giraffe: .35, zebra: .95, impala: 1, kudu: .7, wildebeest: .45, buffalo: .1, elephant: .12, rhino: .3, hippo: .3, warthog: .35, ostrich: 1.2, cheetah: .1 };
 class Animal {
   constructor(kind, herd, i, scene) {
     this.kind = kind; this.spec = SPECIES[kind]; this.herd = herd;
-    const m = this.model = model(kind === 'lion' && i > 0 ? 'lioness' : kind);
+    const m = this.model = models[kind === 'lion' && i > 0 ? 'lioness' : kind];
     this.scale = rr(.92, 1.08) * (['elephant', 'zebra', 'giraffe'].includes(kind) && i > 2 && i % 3 === 0 ? .65 : 1);
     this.root = new THREE.Group(); this.tilt = new THREE.Group(); this.root.add(this.tilt); this.tilt.scale.setScalar(this.scale);
-    const skin = surface(m.skin); this.near = true; this.body = mesh(m.body, skin); this.tilt.add(this.body); this.head = mesh(m.head, skin); this.head.position.set(...m.pivot); this.tilt.add(this.head);
-    this.legs = m.legs.map(l => { const k = mesh(l.geo, skin); k.position.set(l.x, l.y, l.z); this.tilt.add(k); return k; });
+    const { mesh, bones } = skinned(m); this.mesh = mesh; this.near = true; this.tilt.add(mesh); this.bones = bones; this.head = bones[9]; this.tail = bones[10]; this.legs = [1, 2, 3, 4].map(i => bones[i]); this.shins = [5, 6, 7, 8].map(i => bones[i]);
+    this.radius = m.width; this.length = m.length;
     this.root.traverse(o => { o.userData.animal = this; }); scene.add(this.root);
     this.p = this.root.position; this.place();
   }
@@ -27,19 +29,16 @@ class Animal {
     this.yaw = rr(0, 6.28); this.hp = this.spec.hp; this.state = 'idle'; this.t = rr(0, 5); this.speed = 0; this.phase = rr(0, 6); this.graze = 0; this.dead = 0; this.cool = 0; this.lunge = 0; this.goal = null; this.pitch = 0; this.anger = 0; this.lost = 0;
     this.tilt.rotation.set(0, 0, 0); this.tilt.position.y = 0; this.root.visible = true; this.y = null;
   }
-  detail(near) {
-    if (near === this.near) return; this.near = near; const m = near ? this.model.near : this.model.far;
-    this.body.geometry = m.body; this.head.geometry = m.head; this.legs.forEach((l, i) => { l.geometry = m.legs[i].geo; });
-  }
+  detail(near) { if (near !== this.near) { this.near = near; this.mesh.geometry = this.model.geos[near ? 'near' : 'far']; } }
   set(s, t = 0) { this.state = s; this.t = t; }
   provoke() { if (this.spec.dmg) { this.anger = 14; if (this.state !== 'attack') this.set('attack'); this.lost = 0; } }
 
   update(dt, g) {
     const s = this.spec, p = this.p, foe = g.focus, dx = foe.x - p.x, dz = foe.z - p.z, d = Math.hypot(dx, dz);
-    this.root.visible = d < 260; this.detail(d < (this.near ? 46 : 42) * (g.zoom ? 2.2 : 1));
+    this.root.visible = d < 260; this.mesh.castShadow = d < 45; this.detail(d < (this.near ? 30 : 27) * (g.zoom ? 2.2 : 1));
     if (this.dead) {
       this.dead += dt; const k = Math.min(1, this.dead / .55);
-      this.tilt.rotation.z = 1.5 * k * k * this.fall; this.tilt.position.y = this.model.hit.r * .8 * this.scale * k;
+      this.tilt.rotation.z = 1.5 * k * k * this.fall; this.tilt.position.y = this.radius * .9 * this.scale * k;
       if (this.kind === 'crocodile') { this.tilt.rotation.z = 3 * k * this.fall; this.tilt.position.y = .55 * k; }
       if (this.dead > 22) this.tilt.position.y -= (this.dead - 22) * .5;
       if (this.dead > 25) this.root.visible = false;
@@ -106,14 +105,14 @@ class Animal {
     this.speed += Math.max(-14 * dt, Math.min(12 * dt, want - this.speed));
     let nx = Math.sin(this.yaw) * this.speed, nz = Math.cos(this.yaw) * this.speed;
     for (const o of this.herd.list) if (o !== this && !o.dead) {
-      const ox = p.x - o.p.x, oz = p.z - o.p.z, q = ox * ox + oz * oz, min = (this.model.radius + o.model.radius) * 1.25;
+      const ox = p.x - o.p.x, oz = p.z - o.p.z, q = ox * ox + oz * oz, min = (this.radius + o.model.radius) * 1.25;
       if (q < min * min && q > .0001) { const l = Math.sqrt(q), f = (min - l) * 2.5; nx += ox / l * f; nz += oz / l * f; }
     }
     p.x += nx * dt; p.z += nz * dt;
     // Keep bodies from passing through the hunter.
-    const gap = this.model.length * .42 * this.scale + .3;
+    const gap = this.model.length * .36 * this.scale + .3;
     if (onFoot && !g.over && d < gap && d > .01) { p.x -= dx / d * (gap - d); p.z -= dz / d * (gap - d); }
-    if (this.speed > .1) collide(p, this.model.radius * .6);
+    if (this.speed > .1) collide(p, this.radius * .6);
 
     const L = this.model.length * .35, sx = Math.sin(this.yaw) * L, sz = Math.cos(this.yaw) * L, gy = ground(p.x, p.z), swim = this.kind === 'hippo' ? WATER - .95 : croc ? WATER - (d < 40 && this.state !== 'attack' ? .4 : .3) : -99;
     const y = Math.max(gy, swim); this.y = this.y === null ? y : lerp(this.y, y, Math.min(1, dt * 10)); p.y = this.y;
@@ -124,39 +123,44 @@ class Animal {
   }
   range() { return this.spec.aggro || this.spec.charge || 0; }
   animate(dt, croc) {
-    const v = this.speed, leg = this.model.legs[0].y * this.scale, run = v > this.spec.walk * 2.4;
-    this.phase += dt * (run ? 5 + v * .75 / Math.sqrt(leg) : v * 2.6 / Math.max(leg, .35));
-    const amp = v < .1 ? 0 : run ? .75 : .38, f = this.phase, L = this.legs;
-    if (L.length === 2) { L[0].rotation.x = Math.sin(f) * amp; L[1].rotation.x = -Math.sin(f) * amp; }
-    else if (croc) { L.forEach((l, i) => { l.rotation.y = Math.sin(f + (i % 3 ? Math.PI : 0)) * amp; }); this.root.rotation.y += Math.sin(f) * .1 * (v > .1); }
-    else if (run) { L[0].rotation.x = Math.sin(f) * amp; L[1].rotation.x = Math.sin(f + .5) * amp; L[2].rotation.x = Math.sin(f + 2.7) * amp; L[3].rotation.x = Math.sin(f + 3.2) * amp; }
-    else { L[0].rotation.x = L[3].rotation.x = Math.sin(f) * amp; L[1].rotation.x = L[2].rotation.x = -Math.sin(f) * amp; }
-    this.tilt.position.y = run && !croc ? Math.abs(Math.sin(f)) * .12 * leg : 0;
-    const eat = v < .15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0;
-    this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
+    const v = this.speed, m = this.model, leg = m.joints[1][1] * this.scale, run = v > this.spec.walk * 2.4, T = performance.now() * .001 + this.fallSeed();
+    this.phase += dt * (run ? 5 + v * .75 / Math.sqrt(leg) : v * 2.3 / Math.max(leg, .35));
+    const f = this.phase; this.gait = lerp(this.gait || 0, v < .1 ? 0 : run ? .72 : .4, Math.min(1, dt * 6));
+    const amp = this.gait, pose = (i, q, back) => {
+      // Stride around vertical while moving, and settle into the sculpted stance at rest.
+      const s = Math.sin(q), up = Math.max(0, Math.cos(q)), k = Math.min(1, amp * 3); this.legs[i].rotation.x = s * amp * -1 - m.rest[i] * k; this.shins[i].rotation.x = up * amp * (back ? 1.15 : 1.35);
+    };
+    if (croc) { const w = Math.min(1, v * .5); this.root.rotation.y += Math.sin(f) * .07 * w; this.tail.rotation.y = Math.sin(f - 1.2) * (.12 + .3 * w) + Math.sin(T * .7) * .05; this.head.rotation.y = -Math.sin(f) * .12 * w; this.head.rotation.x = this.state === 'attack' ? -.12 - this.lunge * .3 : 0; return; }
+    if (m.biped) { pose(0, f, false); pose(1, f + Math.PI, false); }
+    else if (run) { pose(0, f, false); pose(1, f + .5, false); pose(2, f + 2.7, true); pose(3, f + 3.2, true); }
+    else { pose(0, f, false); pose(1, f + Math.PI, false); pose(2, f + Math.PI * 1.35, true); pose(3, f + Math.PI * .35, true); }
+    this.tilt.position.y = run ? Math.abs(Math.sin(f)) * .1 * leg : Math.sin(f * 2) * .008 * leg * Math.min(1, amp * 3);
+    if (run) this.tilt.rotation.x += Math.sin(f + 1.2) * .05;
+    this.tail.rotation.x = run ? .35 : 0; this.tail.rotation.y = Math.sin(T * 1.7) * .25 * (Math.sin(T * .37) > 0 ? 1 : .2);
+    const eat = v < .15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0; this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
     if (this.kind === 'baboon') {
       // Resting baboons sit upright.
-      const k = this.graze; this.tilt.rotation.x -= k * .75; this.tilt.position.y -= k * .1; L[2].rotation.x = L[3].rotation.x = -k * .75 + L[2].rotation.x * (1 - k); L[0].rotation.x += k * .7; L[1].rotation.x += k * .7; this.head.rotation.x = k * .55; this.head.rotation.y = k * Math.sin(performance.now() * .0008 + this.fallSeed()) * .8; return;
+      const k = this.graze; this.tilt.rotation.x -= k * .7; this.tilt.position.y -= k * .1; this.legs[2].rotation.x = this.legs[3].rotation.x = -k * .8 + this.legs[2].rotation.x * (1 - k); this.legs[0].rotation.x += k * .65; this.legs[1].rotation.x += k * .65; this.head.rotation.x = k * .5; this.head.rotation.y = k * Math.sin(T * .8) * .8; return;
     }
-    this.head.rotation.x = this.graze * this.model.graze + Math.sin(f * (run ? 1 : .5)) * .05 + (this.state === 'attack' ? .12 - this.lunge * .5 : 0);
-    if (!eat && v < .1) this.head.rotation.y = Math.sin(performance.now() * .0006 + this.fallSeed()) * .35; else this.head.rotation.y *= .9;
+    this.head.rotation.x = this.graze * (GRAZE[this.kind] ?? .5) + Math.sin(f * (run ? 1 : .5)) * .05 * Math.min(1, v) + Math.sin(T * 1.1) * .015 + (this.state === 'attack' ? .1 - this.lunge * .4 : 0);
+    if (!eat && v < .1) this.head.rotation.y = Math.sin(T * .6) * .35; else this.head.rotation.y *= .9;
   }
   fallSeed() { return this.scale * 90; }
 
   /** Ray test. Returns { t, head } or null. */
   hit(o, d, pad) {
     if (this.dead || !this.root.visible) return null;
-    const h = this.model.hit; let best = null;
+    const [y, z, half, br] = this.model.body, S = this.scale, sk = this.model.skull, nk = this.model.joints[9]; let best = null;
     const ball = (c, r, head) => {
       const x = c.x - o.x, y = c.y - o.y, z = c.z - o.z, t = x * d.x + y * d.y + z * d.z; if (t < 0) return;
       const q = x * x + y * y + z * z - t * t, R = r + pad * Math.min(1, t / 40) ;
       if (q < R * R && (!best || (head && !best.head) || (head === best.head && t < best.t))) best = { t: t - Math.sqrt(Math.max(0, r * r - q)), head };
     };
     this.root.updateMatrixWorld(true);
-    for (let i = -2; i <= 2; i++) ball(tmp.set(0, h.y, h.half * i / 2).applyMatrix4(this.tilt.matrixWorld), h.r * this.scale, false);
-    if (this.model.legs[0].y > .5) ball(tmp.set(0, h.y * .5, 0).applyMatrix4(this.tilt.matrixWorld), h.r * .6 * this.scale, false);
-    if (this.kind === 'giraffe') for (let i = 1; i < 4; i++) ball(tmp.set(h.head[0] * i / 4, h.head[1] * i / 4, h.head[2] * i / 4).applyMatrix4(this.head.matrixWorld), .22 * this.scale, false);
-    ball(tmp.set(...h.head).applyMatrix4(this.head.matrixWorld), h.hr * this.scale, true);
+    for (let i = -2; i <= 2; i++) ball(tmp.set(0, y, z + half * i / 2).applyMatrix4(this.tilt.matrixWorld), br * .95 * S, false);
+    if (this.model.joints[1][1] > .55) for (const q of [half, -half]) ball(tmp.set(0, y * .45, z + q).applyMatrix4(this.tilt.matrixWorld), br * .55 * S, false);
+    if (this.kind === 'giraffe') for (let i = 1; i < 5; i++) ball(tmp.set(0, (sk[1] - nk[1]) * i / 5, (sk[2] - nk[2]) * i / 5).applyMatrix4(this.head.matrixWorld), .25 * S, false);
+    ball(tmp.set(0, sk[1] - nk[1], sk[2] - nk[2]).applyMatrix4(this.head.matrixWorld), this.model.skullR * S, true);
     return best;
   }
   damage(n) {

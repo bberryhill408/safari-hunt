@@ -33,6 +33,9 @@ function tone(type, a, b, len, vol, delay = 0) {
 }
 export const sfx = {
   shot() { burst(.16, 7000, 700, 1); burst(1.5, 1100, 90, .55); tone('sine', 150, 38, .28, .8); },
+  ar() { burst(.07, 6500, 1200, .7); burst(.35, 1500, 160, .28); tone('sine', 190, 60, .09, .45); },
+  enemy(d) { const v = Math.max(.12, .75 - d * .011); burst(.08, 4200 - d * 40, 700, v * .8); burst(.5, 900, 110, v * .5); tone('sine', 150, 55, .1, v * .4); },
+  horn() { for (const f of [310, 392]) { tone('sawtooth', f, f * .99, .35, .1); tone('sawtooth', f, f * .99, .7, .1, .45); } },
   bolt() { burst(.05, 3500, 2000, .22, 'bandpass', 3); burst(.06, 2600, 1500, .25, 'bandpass', 3, .13); },
   empty() { burst(.04, 3000, 2000, .2, 'bandpass', 4); },
   hit() { tone('sine', 190, 70, .12, .4, .05); },

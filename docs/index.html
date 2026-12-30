@@ -37,7 +37,8 @@ body:not(.play) #hud{display:none}
 #aim.on{background:var(--sand);color:var(--ink)}
 #reload{right:calc(30px + var(--r));bottom:calc(138px + var(--b));width:68px;height:68px;font-size:13px}
 #drive{right:calc(116px + var(--r));bottom:calc(108px + var(--b));height:52px;padding:0 20px;border-radius:26px;background:var(--sand);color:var(--ink);font-size:16px}
-.driving #fire,.driving #aim,.driving #reload,.driving #cross,.driving #ammo{display:none}
+#swap{right:calc(116px + var(--r));bottom:calc(174px + var(--b));height:46px;padding:0 16px;border-radius:23px;font-size:14px;display:none}.raid #swap{display:block}
+.driving #swap,.driving #fire,.driving #aim,.driving #reload,.driving #cross,.driving #ammo{display:none}
 .driving #drive{right:calc(28px + var(--r));bottom:calc(40px + var(--b));height:60px;border-radius:30px;padding:0 26px}
 #cross{left:50%;top:50%;width:26px;height:26px;margin:-13px;pointer-events:none;opacity:.8}
 #cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
@@ -67,6 +68,7 @@ h1{font-size:clamp(34px,9vmin,64px);line-height:1;margin:0 0 8px;font-weight:800
 #journal .mute{border-radius:10px;padding:0 14px}#resume{border-radius:10px;background:var(--rust);padding:0 20px}
 ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 28px}
 li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #fff2;font-size:16px}li.got{color:#b9dc7c}em{font-style:normal;font-size:13px;color:#ff9b7d;margin-left:4px}
+#credits{font-size:14px;color:#fffb;margin:16px 0}#credits a{color:var(--sand)}
 #rotate{display:none}
 @media(orientation:portrait){#rotate{display:block;color:var(--sand);font-weight:600}#msg{top:calc(130px + var(--t));max-width:86vw}#status{bottom:calc(250px + var(--b))}}
 @media(hover:hover) and (pointer:fine){#hint,.play #stick{display:none}}
@@ -79,16 +81,16 @@ li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px so
   <div id="top"><span id="score">0</span><button id="log"><span id="species"></span></button></div>
   <div id="msg" role="status"></div><div id="cross"></div><div id="marker"></div>
   <div id="status"><span id="ammo"></span><div id="hpbar"><div id="hp"></div></div></div>
-  <button id="aim" class="act">Aim</button><button id="fire" class="act">Fire</button><button id="reload" class="act">Reload</button><button id="drive" hidden>Drive</button>
+  <button id="aim" class="act">Aim</button><button id="fire" class="act">Fire</button><button id="reload" class="act">Reload</button><button id="swap">Rifle</button><button id="drive" hidden>Drive</button>
 </div>
 <div id="stick"><i></i><i></i><i></i><i></i><div id="knob"></div></div>
 <section id="menu" class="sheet">
   <h1 id="title">Safari Hunt</h1><p id="sub">Hunt all 17 species. Lions, hyenas and crocodiles hunt back.</p>
-  <p id="how">Left thumb moves and drives. Right thumb looks around. Red dots on the map are animals that attack. Crocodiles in the river and leopards in thick brush never show until they strike.</p>
+  <p id="how">Left thumb moves and drives. Right thumb looks around. Red dots on the map are animals that attack. Crocodiles and leopards never show until they strike. After every 7 kills, a gang of poachers drives in to attack and you get an AR-15.</p>
   <p id="rotate">Turn your phone sideways for the best view.</p>
   <div class="row"><button id="go" class="main" disabled>Loading</button><button class="mute"></button></div>
 </section>
-<section id="journal" class="sheet scroll"><header><h2>Hunting log</h2><div class="row"><button class="mute"></button><button id="resume">Resume</button></div></header><ul id="list"></ul></section>
+<section id="journal" class="sheet scroll"><header><h2>Hunting log</h2><div class="row"><button class="mute"></button><button id="resume">Resume</button></div></header><ul id="list"></ul><p id="credits">Models and photos by hendrikReyneke, LasquetiSpice, David_Holiday, Poly Haven and others. <a href="credits.html">Full credits</a></p></section>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

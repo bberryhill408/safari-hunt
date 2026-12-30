@@ -1,7 +1,8 @@
 import * as THREE from '../lib/three.module.min.js';
+import { texture } from './assets.js';
 
 export const time = { value: 0 }, reach = { value: 1 }, peek = { value: 3 }, viewer = { value: new THREE.Vector3() };
-export const SUN = new THREE.Vector3(-.62, .5, .56).normalize();
+export const SUN = new THREE.Vector3(-.62, .34, .56).normalize();
 
 /** Tiling noise. R soft fbm, G fine grain, B cell distance, A ridged fbm. */
 function noiseTexture() {
@@ -16,6 +17,14 @@ function noiseTexture() {
   const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 export const noiseMap = { value: noiseTexture() };
+
+/** Photographic textures, filled in by `loadScenery` before any material is built. */
+export const tex = {};
+export async function loadScenery() {
+  const list = { sky: ['sky.jpg'], soil: ['soil.jpg', 1], turf: ['turf.jpg', 1], litter: ['litter.jpg', 1], mud: ['mud.jpg', 1], soilN: ['soil_n.jpg', 1, 1], leaves: ['leaves.webp'], bush: ['bush.webp'], fern: ['fern.webp'], grass: ['grass.webp'], rock: ['rock.jpg', 1], rockN: ['rock_n.jpg', 1, 1], acacia0: ['acacia_bark0.jpg', 1], acacia1: ['acacia_bark1.jpg', 1], olive0: ['olive_bark0.jpg', 1], olive1: ['olive_bark1.jpg', 1] };
+  await Promise.all(Object.entries(list).map(async ([k, [f, repeat, data]]) => { tex[k] = await texture(f, { repeat: !!repeat, color: !data, aniso: repeat ? 8 : 2 }); }));
+  tex.sky.generateMipmaps = false; tex.sky.minFilter = THREE.LinearFilter; tex.sky.wrapS = THREE.RepeatWrapping;
+}
 
 const COMMON = `
 uniform sampler2D uNoise; float H = 0.;
@@ -60,44 +69,30 @@ export function surface(kind) {
 }
 
 export function groundMaterial() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .96, envMapIntensity: .5 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, envMapIntensity: .6 });
   m.onBeforeCompile = s => {
-    s.uniforms.uNoise = noiseMap;
+    Object.assign(s.uniforms, { uNoise: noiseMap, tSoil: { value: tex.soil }, tTurf: { value: tex.turf }, tLit: { value: tex.litter }, tMud: { value: tex.mud }, tNor: { value: tex.soilN } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aux; varying vec3 vAux; varying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAux=aux; vObj=position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAux; varying vec3 vObj;').replace('#include <normal_pars_fragment>', '#include <normal_pars_fragment>\n' + COMMON)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vAux; varying vec3 vObj; uniform sampler2D uNoise,tSoil,tTurf,tLit,tMud,tNor; vec3 gN; float gK;
+      // Two rotated scales hide the repeat of each photo texture.
+      vec3 tile2(sampler2D t, vec2 p, float m){ return mix(texture2D(t,p*.36).rgb,texture2D(t,mat2(.8,.6,-.6,.8)*p*.095+.37).rgb,m); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      { vec2 p=vObj.xz; float dist=length(vViewPosition), near=1./(1.+dist*.035);
-        vec4 a=texture2D(uNoise,p*.021), b=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p*.11), c=texture2D(uNoise,p*.55), e=texture2D(uNoise,mat2(.6,.8,-.8,.6)*p*2.3);
-        float grass=clamp(vAux.x+(a.r-.5)*1.5+(b.r-.5)*.9,0.,1.);
-        vec3 soil=diffuseColor.rgb*vec3(1.02,.83,.66)*(.62+.4*c.r+.42*b.r); soil=mix(soil,soil*1.5,smoothstep(.62,.8,e.g)*.3*near);
-        vec3 turf=diffuseColor.rgb*(.55+.45*b.r+.55*mix(.5,e.a,near)); turf=mix(turf,turf*vec3(1.35,1.22,.86),smoothstep(.45,.7,c.a)*.5);
-        diffuseColor.rgb=mix(soil,turf,smoothstep(.3,.62,grass));
-        float crack=smoothstep(.0,.13,texture2D(uNoise,p*.16).b); diffuseColor.rgb*=mix(1.,.62+.38*crack,vAux.y*near);
-        diffuseColor.rgb*=1.-.55*vAux.z*(.7+.6*b.r)*.8;
-        float peb=smoothstep(.72,.8,e.r)*(1.-grass); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.36,.29),peb*.6*near);
-        H=(c.r*.10+e.a*.035+peb*.03+crack*.05*vAux.y)*near; }`)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=bumpN(normal,H,1.);');
+      { vec2 p=vObj.xz; float dist=length(vViewPosition), m=mix(.32,.8,smoothstep(8.,55.,dist)); gK=1./(1.+dist*.05);
+        vec4 a=texture2D(uNoise,p*.021), b=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p*.11);
+        vec3 soil=tile2(tSoil,p,m), turf=tile2(tTurf,p,m), lit=tile2(tLit,p,m), mud=texture2D(tMud,p*.3).rgb;
+        float g=smoothstep(.3,.62,clamp(vAux.x+(a.r-.5)*1.5+(b.r-.5)*.9+(dot(turf,vec3(.33))-.12),0.,1.));
+        vec3 c=mix(soil*vec3(1.55,1.32,1.05),turf*vec3(2.35,2.05,1.45),g); c=mix(c,lit*vec3(.95,.92,.8),smoothstep(.25,.6,vAux.z+(b.r-.5)*.5)); c=mix(c,mud*vec3(.42,.36,.3),smoothstep(.3,.7,vAux.y+(b.r-.5)*.4));
+        vec3 tint=diffuseColor.rgb/max(dot(diffuseColor.rgb,vec3(.33)),.02); diffuseColor.rgb=c*mix(vec3(1.),tint,.55)*(.72+.56*a.r)*(1.-.3*vAux.z);
+        gN=(texture2D(tNor,p*.36).xyz*2.-1.)*vec3(1.,1.,1.); }`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+(viewMatrix*vec4(gN.x,0.,-gN.y,0.)).xyz*.95*gK);');
   };
   return m;
 }
 
-/** Turns a canvas into a texture whose transparent texels keep the average leaf colour, so mipmaps have no dark fringe. */
-function cutout(size, draw) {
-  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d', { willReadFrequently: true }); draw(g, size);
-  const im = g.getImageData(0, 0, size, size), d = im.data, s = [0, 0, 0, 0]; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; s[3]++; }
-  const out = new Uint8Array(d.length); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const i = (y * size + x) * 4, o = ((size - 1 - y) * size + x) * 4, f = d[i + 3] / 255; for (let k = 0; k < 3; k++) out[o + k] = d[i + k] * f + s[k] / s[3] * (1 - f); out[o + 3] = Math.min(255, d[i + 3] * 1.15); }
-  const t = new THREE.DataTexture(out, size, size); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true; return t;
-}
-const R = (a, b) => a + Math.random() * (b - a), straw = (l, w = 0) => `rgb(${l + w | 0},${l + w * .5 | 0},${l * .9 | 0})`, grey = (l, w = 0) => `rgb(${l + w | 0},${l + w * .4 | 0},${l * .72 | 0})`;
-export const leafTexture = {
-  broad: () => cutout(256, (g, S) => { for (let i = 0; i < 95; i++) { const a = R(0, 6.28), r = Math.sqrt(Math.random()) * S * .38, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r, l = R(16, 27), f = a + R(-.9, .9); g.save(); g.translate(x, y); g.rotate(f); const q = 105 + i * 1.3 + R(-22, 22); g.fillStyle = grey(q, R(-10, 14)); g.beginPath(); g.moveTo(-l, 0); g.quadraticCurveTo(0, -l * .62, l, 0); g.quadraticCurveTo(0, l * .62, -l, 0); g.fill(); g.strokeStyle = grey(q + 32); g.lineWidth = 1.4; g.beginPath(); g.moveTo(-l, 0); g.lineTo(l * .8, 0); g.stroke(); g.restore(); } }),
-  fine: () => cutout(256, (g, S) => { for (let i = 0; i < 46; i++) { const a = R(0, 6.28), r = Math.sqrt(Math.random()) * S * .34, L = R(30, 50); g.save(); g.translate(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r); g.rotate(a + R(-1, 1)); const q = 110 + i * 2.4 + R(-20, 20); g.fillStyle = grey(q, R(-5, 18)); for (let k = 0; k < 10; k++) for (const s of [1, -1]) { g.beginPath(); g.ellipse(-L / 2 + k * L / 9, s * 6.5, 3, 7.5, s * -.5, 0, 7); g.fill(); } g.strokeStyle = '#7a6040'; g.lineWidth = 2; g.beginPath(); g.moveTo(-L / 2, 0); g.lineTo(L / 2, 0); g.stroke(); g.restore(); } }),
-  grass: () => cutout(256, (g, S) => { for (let i = 0; i < 30; i++) { const x = R(S * .12, S * .88), h = R(S * .45, S * .97), b = (x - S / 2) * .35 + R(-30, 30), w = R(2.6, 5), q = R(120, 215), k = g.createLinearGradient(0, S, 0, S - h); k.addColorStop(0, straw(q * .8)); k.addColorStop(.45, straw(q * .9)); k.addColorStop(1, straw(q, 12)); g.fillStyle = k; g.beginPath(); const B = S - R(0, 34) * (Math.abs(x / S - .5) * 2.4 + .25); g.moveTo(x - w * .5, B); g.quadraticCurveTo(x - w * .5, S - h * .6, x + b, S - h); g.quadraticCurveTo(x + w * .9, S - h * .55, x + w * .5, B); g.fill(); if (i % 4 === 0) { g.fillStyle = straw(205, 14); for (let e = 0; e < 5; e++) { g.beginPath(); g.ellipse(x + b * (1 - e * .05), S - h + e * 6 + 4, 3, 6, b * .01, 0, 7); g.fill(); } } } }),
-  frond: () => cutout(256, (g, S) => { for (let i = 0; i < 11; i++) { const a = -Math.PI / 2 + (i - 5) * .27 + R(-.06, .06), L = S * R(.72, .95), q = 105 + R(0, 70); g.save(); g.translate(S / 2, S); g.rotate(a); for (let k = 3; k < 26; k++) { const x = k / 26 * L, l = Math.sin(k / 26 * 3) * 24 + 3; g.strokeStyle = grey(q + k * 1.5); g.lineWidth = 4.2; for (const s of [1, -1]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + l * .55, s * l); g.stroke(); } } g.strokeStyle = grey(q + 35); g.lineWidth = 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(L, 0); g.stroke(); g.restore(); } })
-};
 /** Alpha-cut foliage that sways in the wind. `fade` hides instances far from the player. */
 export function foliage(tex, { sway = .05, fade = 0, glow = .3, thin = 1 } = {}) {
-  const m = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide, alphaTest: .38, alphaToCoverage: true });
+  const m = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide, alphaTest: .42 });
   m.onBeforeCompile = s => {
     s.uniforms.uT = time; s.uniforms.uP = viewer; s.uniforms.uR = reach; s.uniforms.uC = peek;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uR; uniform vec3 uP; varying float vEye;').replace('#include <begin_vertex>', `vec3 transformed=position;
@@ -106,19 +101,19 @@ export function foliage(tex, { sway = .05, fade = 0, glow = .3, thin = 1 } = {})
       float gust=sin(uT*.7+o.x*.05+o.z*.04)*.5+.9; vec2 w=vec2(sin(uT*1.9+o.x*.7+position.y*.6+position.x),cos(uT*1.5+o.z*.6+position.z));
       transformed.xz+=w*gust*${sway.toFixed(3)}*max(position.y,0.);
       #endif`).replace('#include <project_vertex>', '#include <project_vertex>\nvEye=length(mvPosition.xyz);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uC; varying float vEye;').replace('#include <map_fragment>', `#include <map_fragment>\nif(fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))>smoothstep(uC*${(.62 * thin).toFixed(2)},uC*${(1.02 * thin).toFixed(2)},vEye)) discard;`).replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;').replace('#include <opaque_fragment>', `outgoingLight+=diffuseColor.rgb*vec3(1.,.9,.55)*${glow.toFixed(2)};\n#include <opaque_fragment>`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uC; varying float vEye;').replace('#include <map_fragment>', `#include <map_fragment>\nif(fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))>smoothstep(uC*${(.62 * thin).toFixed(2)},uC*${(1.02 * thin).toFixed(2)},vEye)) discard;`).replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;').replace('#include <opaque_fragment>', `outgoingLight+=diffuseColor.rgb*vec3(.86,.95,.5)*${glow.toFixed(2)};\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `leaf-${sway}-${fade}-${glow}-${thin}`;
   return m;
 }
 
-const SKY = `uniform sampler2D uNoise; uniform float uT; uniform vec3 uSun;
-vec3 skyColor(vec3 n){ float h=max(n.y,0.), s=max(dot(n,uSun),0.); vec3 c=mix(vec3(.93,.72,.47),vec3(.30,.52,.78),smoothstep(0.,.2,h)); c=mix(c,vec3(.07,.21,.50),smoothstep(.18,.9,h)); return c+vec3(1.,.62,.28)*(pow(s,7.)*.32+pow(s,70.)*.5); }
-vec4 clouds(vec3 n){ if(n.y<.015) return vec4(0.); vec2 p=n.xz/(n.y+.16)*.085+uT*.0011; float d=texture2D(uNoise,p).r*.62+texture2D(uNoise,p*3.1+.4).r*.28+texture2D(uNoise,p*9.).r*.1, l=texture2D(uNoise,p+uSun.xz*.018).r*.62+texture2D(uNoise,p*3.1+.4+uSun.xz*.04).r*.28; float a=smoothstep(.54,.72,d)*smoothstep(.015,.16,n.y); return vec4(mix(vec3(1.,.93,.82),vec3(.58,.56,.62),clamp((l-.36)*3.2,0.,1.)),a*.92); }`;
+/** The sky is a photographed South African afternoon, turned so its sun matches the scene light. */
+const SKY = `uniform sampler2D uNoise, uSky; uniform float uT; uniform vec3 uSun;
+vec3 skyColor(vec3 n){ float u=.5986+(atan(n.x,-n.z)-atan(uSun.x,-uSun.z))/6.28318, v=acos(clamp(n.y,-1.,1.))/3.14159/.5625; vec3 c=texture2D(uSky,vec2(u,1.-min(v,.93))).rgb; float s=max(dot(n,uSun),0.); c=mix(vec3(dot(c,vec3(.3,.6,.1))),c,1.35); return c*mix(1.15,.85,clamp(n.y*2.,0.,1.))+vec3(1.,.66,.32)*(pow(s,10.)*.13+pow(s,140.)*.6); }`;
 export function skyMaterial() {
-  return new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uNoise: noiseMap, uT: time, uSun: { value: SUN } },
+  return new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uNoise: noiseMap, uSky: { value: tex.sky }, uT: time, uSun: { value: SUN } },
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: SKY + `varying vec3 d;void main(){vec3 n=normalize(d),c=skyColor(n);vec4 k=clouds(n);c=mix(c,k.rgb*1.05,k.a);c+=vec3(6.,4.6,3.)*smoothstep(.9985,.9993,dot(n,uSun))*(1.-k.a*.8);gl_FragColor=vec4(c,1.);
+    fragmentShader: SKY + `varying vec3 d;void main(){vec3 n=normalize(d),c=skyColor(n);c+=vec3(5.,4.,2.8)*smoothstep(.9988,.9996,dot(n,uSun));gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }` });
@@ -135,7 +130,7 @@ export function waterMaterial() {
       void main(){ vec2 p=w.xz; vec4 a=texture2D(uNoise,p*.045+vec2(.006,.021)*uT),b=texture2D(uNoise,p*.13+vec2(-.018,.034)*uT),c=texture2D(uNoise,p*.021-vec2(0.,.008)*uT);
       vec3 V=normalize(cameraPosition-w); float far=1./(1.+distance(cameraPosition,w)*.03);
       vec3 n=normalize(vec3((a.r-.5)*.55+(b.r-.5)*.7*far,1.,(a.a-.5)*.4+(b.a-.5)*.6*far));
-      float F=.04+.96*pow(1.-max(dot(n,V),0.),4.); vec3 r=reflect(-V,n); r.y=abs(r.y)+.02; r=normalize(r); vec4 k=clouds(r); vec3 refl=mix(skyColor(r),k.rgb,k.a*.8);
+      float F=.03+.72*pow(1.-max(dot(n,V),0.),4.); vec3 r=reflect(-V,n); r.y=abs(r.y)+.02; r=normalize(r); vec3 refl=skyColor(r)*vec3(.62,.66,.66);
       float bank=1.-smoothstep(.30,.47,abs(u.x-.5)); refl=mix(vec3(.13,.17,.07),refl,smoothstep(.02,.2,r.y+(a.r-.5)*.12+bank*.12));
       vec3 deep=mix(vec3(.17,.15,.07),vec3(.035,.085,.07),bank)*(.8+.5*c.r); vec3 col=mix(deep,refl,clamp(F*1.1,0.,1.)); col+=vec3(1.,.8,.5)*pow(max(dot(r,uSun),0.),240.)*3.;
       float foam=smoothstep(.36,.42,abs(u.x-.5)+(b.r-.5)*.09)*smoothstep(.5,.75,b.a); col=mix(col,vec3(.75,.7,.58),foam*.35);
@@ -143,10 +138,13 @@ export function waterMaterial() {
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       #include <fog_fragment>
-    }`, onBeforeCompile(s) { Object.assign(s.uniforms, { uNoise: noiseMap, uT: time, uSun: { value: SUN } }); } });
+    }`, onBeforeCompile(s) { Object.assign(s.uniforms, { uNoise: noiseMap, uSky: { value: tex.sky }, uT: time, uSun: { value: SUN } }); } });
 }
 /** Soft dark discs that ground objects where real shadows are too faint. */
 export function contactMaterial() {
   return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     vertexShader: 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;void main(){float d=length(u);gl_FragColor=vec4(.05,.03,.01,.5*smoothstep(1.,.1,d));}' });
 }
+/** Scanned rock: photo texture and normal map. */
+export const rockMaterial = () => new THREE.MeshStandardMaterial({ map: tex.rock, normalMap: tex.rockN, roughness: .92 });
+export const barkMaterial = map => new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: .95, color: '#fff2e0' });
