@@ -130,8 +130,9 @@ function marker(dead) { const m = $('marker'); m.className = ''; void m.offsetWi
 
 // Input
 const live = new Map(), stick = $('stick'), knob = $('knob');
+function restStick() { stick.className = ''; stick.style.left = stick.style.top = knob.style.transform = ''; }
 function look(dx, dy) { const k = (gun.aim ? .0017 : .0052); cam.yaw -= dx * k; cam.pitch = clamp(cam.pitch + dy * k * .8, -.75, 1); cam.idle = 0; }
-function stopInput() { live.clear(); input.x = input.y = 0; gun.fire = false; stick.className = ''; }
+function stopInput() { live.clear(); input.x = input.y = 0; gun.fire = false; restStick(); }
 $('pad').addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') { if (mode === 'play') { if (document.pointerLockElement) { if (e.button === 2) aim(!gun.aim); else gun.fire = true; } else $('pad').requestPointerLock?.(); } return; }
   const left = e.clientX < innerWidth * .45 && ![...live.values()].some(p => p.stick);
@@ -144,7 +145,7 @@ addEventListener('pointermove', e => {
   if (p.stick) { const R = 52; let x = e.clientX - p.ox, y = e.clientY - p.oy; const d = Math.hypot(x, y); if (d > R) { x *= R / d; y *= R / d; } input.x = x / R; input.y = -y / R; knob.style.transform = `translate(${x}px,${y}px)`; }
   else { look(e.clientX - p.x, e.clientY - p.y); p.x = e.clientX; p.y = e.clientY; }
 });
-const lift = e => { if (e.pointerType === 'mouse') gun.fire = false; const p = live.get(e.pointerId); if (!p) return; live.delete(e.pointerId); if (p.stick) { input.x = input.y = 0; stick.className = ''; } if (p.fire) gun.fire = false; };
+const lift = e => { if (e.pointerType === 'mouse') gun.fire = false; const p = live.get(e.pointerId); if (!p) return; live.delete(e.pointerId); if (p.stick) { input.x = input.y = 0; restStick(); } if (p.fire) gun.fire = false; };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 $('fire').addEventListener('pointerdown', e => { e.preventDefault(); gun.fire = true; live.set(e.pointerId, { fire: true, x: e.clientX, y: e.clientY }); });
 $('aim').addEventListener('pointerdown', () => aim(!gun.aim)); $('reload').addEventListener('pointerdown', reload); $('drive').addEventListener('pointerdown', toggleDrive);
