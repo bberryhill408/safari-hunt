@@ -2,95 +2,156 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Safari Hunt">
-<meta name="theme-color" content="#2a2415">
+<meta name="theme-color" content="#161e1b">
 <meta property="og:title" content="Safari Hunt">
-<meta property="og:description" content="Drive, track and hunt 17 African species. Watch out for lions, hyenas and crocodiles.">
-<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<meta name="description" content="Explore the Mara Reserve on foot or by truck. Track 17 African species through grasslands, woodlands and river crossings.">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="safari.webmanifest">
+<link rel="preload" as="image" href="film/dawn.jpg" fetchpriority="high">
+<link rel="stylesheet" href="safari.css">
+<script defer src="js/cinema.js"></script>
 <title>Safari Hunt</title>
-<style>
-:root{--ink:#241f12;--sand:#f3e3b8;--rust:#c4502c;--panel:#2a2415d9;--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom);--l:env(safe-area-inset-left);--r:env(safe-area-inset-right)}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-[hidden]{display:none!important}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#2a2415;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-body{position:fixed;inset:0}
-canvas#view,#pad{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-button{font:600 15px inherit;font-family:inherit;color:#fff;border:0;background:var(--panel);touch-action:none;min-height:44px}
-#hud>*{position:absolute}
-body:not(.play) #hud{display:none}
-#map{left:calc(12px + var(--l));top:calc(12px + var(--t));width:108px;height:108px;pointer-events:none}
-#top{right:calc(12px + var(--r));top:calc(12px + var(--t));display:flex;gap:8px;align-items:center}
-#score{font-size:26px;font-weight:700;text-shadow:0 1px 4px #0008;margin-right:4px;font-variant-numeric:tabular-nums}
-#top button{border-radius:10px;padding:0 14px}
-#msg{left:50%;top:calc(16px + var(--t));transform:translateX(-50%);max-width:46vw;padding:9px 14px;border-radius:10px;background:var(--panel);font-weight:600;font-size:16px;text-align:center;opacity:0;transition:opacity .25s;pointer-events:none}
-#msg.on{opacity:1}#msg.bad{background:#a63a1de6}#msg.good{background:#4d6a2ae6}
-#status{left:50%;bottom:calc(14px + var(--b));transform:translateX(-50%);width:190px;text-align:center;font-size:14px;font-weight:600;text-shadow:0 1px 3px #000a;pointer-events:none}
-#hpbar{height:9px;border-radius:5px;background:#0007;overflow:hidden;margin-top:5px}
-#hp{height:100%;background:#9bc45a;transform-origin:left}#hpbar.low #hp{background:#e5532f}
-.act{border-radius:50%;padding:0}
-#fire{right:calc(26px + var(--r));bottom:calc(32px + var(--b));width:92px;height:92px;background:#c4502ce6;font-size:18px}
-#aim{right:calc(132px + var(--r));bottom:calc(24px + var(--b));width:68px;height:68px}
-#aim.on{background:var(--sand);color:var(--ink)}
-#reload{right:calc(30px + var(--r));bottom:calc(138px + var(--b));width:68px;height:68px;font-size:13px}
-#drive{right:calc(116px + var(--r));bottom:calc(108px + var(--b));height:52px;padding:0 20px;border-radius:26px;background:var(--sand);color:var(--ink);font-size:16px}
-#swap{right:calc(116px + var(--r));bottom:calc(174px + var(--b));height:46px;padding:0 16px;border-radius:23px;font-size:14px;display:none}.raid #swap{display:block}
-.driving #swap,.driving #fire,.driving #aim,.driving #reload,.driving #cross,.driving #ammo{display:none}
-.driving #drive{right:calc(28px + var(--r));bottom:calc(40px + var(--b));height:60px;border-radius:30px;padding:0 26px}
-#cross{left:50%;top:50%;width:26px;height:26px;margin:-13px;pointer-events:none;opacity:.8}
-#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
-#cross:before{left:12px;top:0;width:2px;height:26px;-webkit-mask:linear-gradient(#000 32%,#0000 32% 68%,#000 68%);mask:linear-gradient(#000 32%,#0000 32% 68%,#000 68%)}
-#cross:after{top:12px;left:0;height:2px;width:26px;-webkit-mask:linear-gradient(90deg,#000 32%,#0000 32% 68%,#000 68%);mask:linear-gradient(90deg,#000 32%,#0000 32% 68%,#000 68%)}
-#cross.hot:before,#cross.hot:after{background:#ff5a36}
-#marker{left:50%;top:50%;width:30px;height:30px;margin:-15px;opacity:0;pointer-events:none;background:linear-gradient(45deg,#0000 47%,#fff 47% 53%,#0000 53%),linear-gradient(-45deg,#0000 47%,#fff 47% 53%,#0000 53%)}
-#marker.on{animation:pop .4s}#marker.dead{filter:sepia(1) saturate(12) hue-rotate(-40deg)}
-@keyframes pop{0%{opacity:1;transform:scale(1.5)}100%{opacity:0;transform:scale(1)}}
-#stick{position:absolute;left:calc(96px + var(--l));top:calc(100% - 92px - var(--b));width:132px;height:132px;margin:-66px;border-radius:50%;border:3px solid #fffc;background:#1c170b80;display:none;pointer-events:none}
-.play #stick{display:block}
-#stick i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-6px -8px;border:8px solid #0000;border-top:0;border-bottom:11px solid #fff}
-#stick i:nth-child(1){transform:translateY(-52px)}#stick i:nth-child(2){transform:rotate(90deg) translateY(-52px)}#stick i:nth-child(3){transform:rotate(180deg) translateY(-52px)}#stick i:nth-child(4){transform:rotate(270deg) translateY(-52px)}
-#stick.on{background:#1c170ba6}#knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px;border-radius:50%;background:#f3e3b8;color:#241f12;font-size:13px;font-weight:700;line-height:58px;text-align:center}
-#knob:before{content:"Move"}.driving #knob:before{content:"Steer"}
-#hint{left:calc(40px + var(--l));bottom:calc(40px + var(--b));font-size:14px;font-weight:600;opacity:.8;text-shadow:0 1px 3px #000a;pointer-events:none}
-#hurt{inset:0;pointer-events:none;opacity:0;transition:opacity .3s;background:#a8200e66}
-.sheet{position:absolute;inset:0;display:none;padding:calc(16px + var(--t)) calc(24px + var(--r)) calc(16px + var(--b)) calc(24px + var(--l))}
-.menu #menu{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;background:linear-gradient(#0000 10%,#1c170bd9)}
-h1{font-size:clamp(34px,9vmin,64px);line-height:1;margin:0 0 8px;font-weight:800;letter-spacing:-1px}
-#menu p{margin:0 0 10px;font-size:16px;line-height:1.4;max-width:560px}
-.main:disabled{opacity:.6}
-.row{display:flex;gap:10px;margin-top:6px}
-.main{background:var(--rust);font-size:18px;padding:0 28px;min-height:52px;border-radius:12px}.row .mute{border-radius:12px;padding:0 16px}
-.paused #journal{display:block;background:#1c170bee;overflow:auto;-webkit-overflow-scrolling:touch}
-#journal header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}#journal h2{margin:0;font-size:24px}
-#journal .mute{border-radius:10px;padding:0 14px}#resume{border-radius:10px;background:var(--rust);padding:0 20px}
-ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 28px}
-li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #fff2;font-size:16px}li.got{color:#b9dc7c}em{font-style:normal;font-size:13px;color:#ff9b7d;margin-left:4px}
-#credits{font-size:14px;color:#fffb;margin:16px 0}#credits a{color:var(--sand)}
-#rotate{display:none}
-@media(orientation:portrait){#rotate{display:block;color:var(--sand);font-weight:600}#msg{top:calc(130px + var(--t));max-width:86vw}#status{bottom:calc(250px + var(--b))}}
-@media(hover:hover) and (pointer:fine){#hint,.play #stick{display:none}}
-</style>
 </head>
 <body class="menu">
-<canvas id="view"></canvas><div id="pad"></div>
-<div id="hud">
-  <div id="hurt"></div><canvas id="map" width="220" height="220"></canvas>
-  <div id="top"><span id="score">0</span><button id="log"><span id="species"></span></button></div>
-  <div id="msg" role="status"></div><div id="cross"></div><div id="marker"></div>
-  <div id="status"><span id="ammo"></span><div id="hpbar"><div id="hp"></div></div></div>
-  <button id="aim" class="act">Aim</button><button id="fire" class="act">Fire</button><button id="reload" class="act">Reload</button><button id="swap">Rifle</button><button id="drive" hidden>Drive</button>
+<svg id="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M2 7h3m6 0h11M2 17h11m6 0h3"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z M16 8q4 4 0 8 M19 4q8 8 0 16"/></symbol>
+  <symbol id="i-muted" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z M16 9l6 6m0-6-6 6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4" stroke-linecap="butt" d="M8 4v16M16 4v16"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M1 12h7m8 0h7M12 1v7m0 8v7"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="i-bino" viewBox="0 0 24 24"><circle cx="6" cy="15" r="4.5"/><circle cx="18" cy="15" r="4.5"/><path d="m1.7 14 4-9h4l.8 10m3 0 .8-10h4l4 9M10 9h4"/></symbol>
+  <symbol id="i-load" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></symbol>
+  <symbol id="i-kneel" viewBox="0 0 24 24"><circle cx="15" cy="5" r="2"/><path stroke-width="2.5" d="m6 15 5-7 4 4 5-1M6 15l7 1 3 5m-10-6 2 6H2"/></symbol>
+  <symbol id="i-brake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M4 5Q-1 12 4 19M20 5q5 7 0 14M12 9v3m0 3v.1"/></symbol>
+  <symbol id="i-health" viewBox="0 0 24 24"><path d="M2 12h20M12 2v20" stroke-width="6" stroke-linecap="butt"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><circle cx="12" cy="10" r="3"/><path d="M4 10a8 8 0 0 1 16 0q0 5-8 12-8-7-8-12z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+</svg>
+<canvas id="view"></canvas>
+<div id="cinema">
+  <video id="wildlife" loop muted playsinline preload="none" poster="film/dawn.jpg" disablepictureinpicture aria-hidden="true"></video>
 </div>
-<div id="stick"><i></i><i></i><i></i><i></i><div id="knob"></div></div>
-<section id="menu" class="sheet">
-  <h1 id="title">Safari Hunt</h1><p id="sub">Hunt all 17 species. Lions, hyenas and crocodiles hunt back.</p>
-  <p id="how">Left thumb moves and drives. Right thumb looks around. Red dots on the map are animals that attack. Crocodiles and leopards never show until they strike. After every 7 kills, a gang of poachers drives in to attack and you get an AR-15.</p>
-  <p id="rotate">Turn your phone sideways for the best view.</p>
-  <div class="row"><button id="go" class="main" disabled>Loading</button><button class="mute"></button></div>
+<div id="pad"></div>
+
+<div id="hud">
+  <div id="hurt"></div>
+  <button id="openMap" title="Reserve map"><canvas id="map" width="220" height="220"></canvas><svg><use href="#i-map"/></svg></button>
+  <div id="heading"></div>
+  <div id="objective"></div>
+  <div id="top">
+    <span class="scoreBox"><span id="score">0</span> PTS</span>
+    <button id="log" title="Field journal"><svg><use href="#i-book"/></svg><span id="species"></span></button>
+    <button id="pause" title="Pause"><svg><use href="#i-pause"/></svg></button>
+  </div>
+  <div id="msg" role="status"></div>
+  <div id="cross"></div><div id="marker"></div>
+  <div id="target"></div>
+  <div id="status">
+    <div id="dash"><b id="gear">N</b><strong id="speed">0</strong> km/h <small id="surface"></small></div>
+    <span id="ammo"></span>
+    <div id="hpbar"><svg><use href="#i-health"/></svg><div id="hp"></div></div>
+  </div>
+  <div id="actions">
+    <button id="drive" hidden>Drive</button>
+    <button id="swap">Rifle</button>
+    <div id="touch">
+      <button id="aim" aria-label="Aim"><svg><use href="#i-cross"/></svg></button>
+      <button id="fire" aria-label="Fire"><svg><use href="#i-camera"/></svg></button>
+      <button id="reload" aria-label="Reload"><svg><use href="#i-load"/></svg></button>
+      <button id="crouch" aria-label="Crouch"><svg><use href="#i-kneel"/></svg></button>
+      <button id="bino" aria-label="Binoculars"><svg><use href="#i-bino"/></svg></button>
+      <button id="zoomIn" aria-label="Zoom in">+</button>
+      <button id="zoomOut" aria-label="Zoom out">−</button>
+      <button id="gas">Gas</button><button id="brake">Brake<span>REV</span></button>
+      <button id="handbrake" aria-label="Handbrake"><svg><use href="#i-brake"/></svg></button>
+      <button id="recenter" aria-label="Center view"><svg><use href="#i-cross"/></svg></button>
+      <button id="camera" aria-label="Change view"><svg><use href="#i-camera"/></svg></button>
+    </div>
+  </div>
+  <div id="stick"><span id="knob"></span></div>
+  <pre id="stats"></pre>
+</div>
+
+<section id="menu">
+  <div class="topActions">
+    <button id="filmToggle" aria-label="Pause film"><svg><use href="#i-pause"/></svg></button>
+    <button id="watchFilm" aria-label="View film"><svg><use href="#i-expand"/></svg><span>View film</span></button>
+    <button id="filmSound" aria-label="Unmute film"><svg><use href="#i-muted"/></svg><span>Unmute</span></button>
+    <button class="openSettings" aria-label="Settings"><svg><use href="#i-tune"/></svg>Settings</button>
+  </div>
+  <div id="launch">
+    <div class="location"><svg><use href="#i-pin"/></svg>Mara Reserve</div>
+    <h1 id="title"><img src="wordmark.svg" alt="Safari Hunt" width="428" height="246"></h1>
+    <p id="sub"></p>
+    <div id="modes" role="group" aria-label="Expedition mode">
+      <button id="safariMode" aria-pressed="true">Safari</button>
+      <button id="explorerMode" aria-pressed="false">Explorer</button>
+      <button id="trialMode" aria-pressed="false">Ridge Run</button>
+    </div>
+    <p id="how">Track wildlife and survive the hunt.</p>
+    <button id="continue" class="primary" hidden>Continue</button>
+    <button id="go" class="primary" disabled>Loading…</button>
+  </div>
+  <div class="menuFooter"><button class="guide"><svg><use href="#i-book"/></svg>Field guide</button><a href="credits.html" target="_blank" rel="noopener">Credits</a></div>
 </section>
-<section id="journal" class="sheet scroll"><header><h2>Hunting log</h2><div class="row"><button class="mute"></button><button id="resume">Resume</button></div></header><ul id="list"></ul><p id="credits">Models and photos by hendrikReyneke, LasquetiSpice, David_Holiday, Poly Haven and others. <a href="credits.html">Full credits</a></p></section>
+
+<section id="journal" class="sheet scroll">
+  <div class="page">
+    <header>
+      <h2>Field journal</h2>
+      <button class="openSettings" title="Settings"><svg><use href="#i-tune"/></svg></button>
+      <button class="primary" id="resume">Resume</button>
+    </header>
+    <div class="tools">
+      <button class="guide"><svg><use href="#i-book"/></svg>Field guide</button>
+      <button class="mute" aria-label="Mute"><svg><use href="#i-volume"/></svg></button>
+      <button id="recover"><svg><use href="#i-load"/></svg>Recover truck</button>
+      <button id="retryRun"><svg><use href="#i-load"/></svg>Restart run</button>
+      <button id="quit">Save &amp; exit</button>
+    </div>
+    <ul id="list"></ul>
+    <a href="credits.html" target="_blank" rel="noopener">Credits</a>
+  </div>
+</section>
+<dialog id="replaceSave" aria-labelledby="replaceTitle">
+  <h2 id="replaceTitle">Replace your expedition?</h2>
+  <p>Your current expedition will end. Your photos, best score and Ridge Run time will stay on this device.</p>
+  <div class="tools">
+    <button id="keepSave" autofocus>Cancel</button>
+    <button class="primary" id="newSave">Start fresh</button>
+  </div>
+</dialog>
+<dialog id="preferences" class="scroll">
+  <header><h2 id="prefTitle">Settings</h2><button id="done" title="Close"><svg><use href="#i-close"/></svg></button></header>
+  <div id="prefs"></div>
+  <div id="guideContent" hidden>
+    <h3>Expeditions</h3>
+    <p>Choose Safari to hunt or photograph wildlife. In Explorer your camera replaces the rifle and animals pose no threat. In Ridge Run, drive through each gate in order to set a time.</p>
+    <h3>On foot</h3>
+    <p>Drag on the left to walk, or push the stick to the rim to sprint. Swipe on the right to look around. Tap the sight to aim. Hold the large shutter or fire button and drag to fine-tune your shot.</p>
+    <p>The green square on your map marks your truck. Gold dots mark grazing animals. Red dots mean danger. Tap the map to plan a route.</p>
+    <h3>Off road</h3>
+    <p>Slide left or right to steer. Hold Gas to accelerate. Hold Brake to stop and keep holding to reverse. For tight turns, tap the handbrake. Use the sight to center your view.</p>
+    <p>Slow to a crawl before getting out. If the truck gets stuck, pause and choose Recover truck.</p>
+    <h3>Keyboard &amp; mouse</h3>
+    <p>Move the mouse to look, right-click to aim, left-click to fire or take a photo. Use the wheel to zoom. Esc pauses the expedition. Remap keys in Settings.</p>
+    <div id="bindings"></div>
+    <h3>Standard gamepad</h3>
+    <p>Use the sticks to move and look. A enters or exits the truck. Use the right trigger to fire or accelerate, the left to toggle aim or brake. B crouches or activates the handbrake. Y swaps weapons, X reloads and the right bumper toggles binoculars.</p>
+  </div>
+</dialog>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

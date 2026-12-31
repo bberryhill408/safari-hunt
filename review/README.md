@@ -1,0 +1,70 @@
+# Playtest notes
+
+## A Day in the Bush
+
+[Watch the opening film](../docs/film/reserve.mp4) or use the expand icon on the title screen. The 60-second loop uses 20 licensed clips to cover all 17 species in the game. The closing and opening frames are consecutive moments of the same lion portrait. The edit moves from sunrise and grazing animals into a closer encounter with a cheetah, then follows the herds down to water and out into the sunset.
+
+| Landscape | Portrait |
+| --- | --- |
+| ![Giraffe framed on the right of the menu](film-landscape.jpg) | <img alt="Giraffe above the portrait menu" src="film-portrait.jpg" width="146"> |
+
+The [credits](../docs/credits.html) list the filmmakers, timecodes and links to the source clips. The [Pexels License](https://www.pexels.com/license/) covers the source material. The game ships an edited, color-graded film and a matching poster. Both are served locally. The MP4 includes the stereo soundtrack so seeking, pausing and looping keep music and wildlife calls synchronized.
+
+### Soundtrack
+
+The opening uses an original instrumental score created with OpenAI Sound, mixed with 14 recordings and effects. [Sound credits](../docs/credits.html#soundtrack) include the authors, source links, licenses and edits. The film uses a 48 kHz AAC track. Music and ambience share the same 60-second clock as the picture.
+
+| Point in film | Listen for |
+| --- | --- |
+| 0:00 | A low lion call gives way to Kruger birdsong as the sun rises. |
+| 0:20 | Hand percussion and hoofbeats build into the zebra herd. |
+| 0:34 | The strings recede at the river. Splashes lead into hippo calls and the leopard crossing. |
+| 0:48 | Elephant rumbles and a trumpet precede the final orchestral swell. |
+| 0:58 | The night ambience continues through the loop into the lion portrait. |
+
+### Cinematography references
+
+- For deep landscape reveals, the starting point was Dean Cundey's discussion of keeping background action legible in daylight in [American Cinematographer on Jurassic Park](https://theasc.com/article/jurassic-park-when-dinosaurs-rule-the-box-office/).
+- For the transition from isolated animals to a moving herd, see [Definition on tracking shots for African Cats](https://definitionmagazine.com/features/putting-a-cineflex-on-a-tracking-vehicle/).
+- For the quiet moments around the waterhole and the close portraits, see [RED's interview with the filmmakers of The Elephant Queen](https://www.reddigitalcinema.com/news/the-elephant-queen).
+
+### Playback checks
+
+The H.264 file is 1280 × 720 at 24 fps. Its index precedes the media data for progressive playback. On phones the crop changes with the shot. The expanded view shows the entire frame. The game stops the film when an expedition begins and skips rendering the hidden 3D scene while the menu is open. Automated tests cover muted inline playback, sound activation, explicit mute, pause, looping, expanded view, returning to the menu, reduced motion and a failed video request in Chromium and WebKit.
+
+On an iPhone, check both orientations with Low Power Mode on and off. If Safari blocks autoplay, the Play button should start the film. Tap **View film** to restart with sound. Tap the speaker to mute, return to the menu, then expand again to confirm it stays muted. Unmute and start a drive. Check that engine noise replaces the film and that the film resumes on exit.
+
+## Start with the truck
+
+1. Choose **Ridge Run**. Accelerate gently and steer through the first two gates. Cross onto grass, then return to the road. Watch the surface readout and try a handbrake turn.
+2. Brake to a stop. Keep holding to engage reverse. Look around, release, then accelerate forward again. Try both chase distances. Recover the truck from pause if it gets stuck.
+3. Finish the lap and restart. Check the split against your best time. Pause mid-run and exit. Check that Continue still points to your previous expedition.
+4. In Explorer, set a waypoint for Kingfisher Ford. Cross the water, turn around and try it again in rain. Set the time to Night and check the headlamps.
+5. Stop by wildlife, exit and photograph an animal. Open the journal, save and exit, then refresh and continue. Check your album, score and truck location.
+
+## Captured views
+
+| Original camp | Updated camp |
+| --- | --- |
+| ![Original truck view](before.jpg) | ![Updated truck view](camp.jpg) |
+
+| On foot, WebKit touch viewport | Night drive, Chromium |
+| --- | --- |
+| ![Touch controls on foot](on-foot.jpg) | ![Truck headlights](night.jpg) |
+
+The camp captures use a 1000 × 590 Chromium viewport. The original runs its normal frame loop. The updated capture uses manually advanced ticks and the initial desktop quality setting. The renderer reported 358 draw calls and 452,692 triangles for the original truck view and 262 calls and 317,139 triangles for the new view. Camera framing, scenery and animal placement differ. These are individual scene counts. Frame rate, battery use and sustained device performance require separate measurements.
+
+## Automated coverage
+
+- The chassis tests exercise steering response, suspension, brake-to-reverse, tyre contact, handbrake slip, surface changes, collision response, recovery, and repeated driving at 30, 60, 90 and 120 Hz render schedules.
+- A steering controller follows all four road paths with solid scenery, both river crossings and the 18 timed gates enabled. Other tests check sight lines, camera interpolation, weather, save validation and journal progress.
+- Playwright runs keyboard and mouse input, mobile layouts, touch cancellation, simultaneous steering and gas, recovery, pause, restart and Continue. Chromium uses multi-touch input. WebKit uses taps and scripted pointer sequences for simultaneous contacts.
+- The expedition checks exercise herd separation, driving, reload, raids, death, Explorer safety, weather, a real photo capture and a rendered WebGL frame. A separate WebKit smoke check ran the ordinary animation loop through start, acceleration and pause.
+
+## On-device checks still needed
+
+- [ ] In iPhone Safari, try both orientations with the browser bars visible and hidden. Check reachability around the home indicator and camera cutout, then mirror the layout.
+- [ ] Steer while holding gas. Release one thumb, drag a finger off a button, rotate the device, background Safari and return. Check for stuck input, unwanted scrolling or duplicated audio.
+- [ ] Turn on **Settings → Show performance**. Compare Auto and Low during a ten-minute drive through rain, river crossings and dense vegetation. Record the device, iOS version, frame times, sharpness, battery and heat.
+- [ ] Verify the journal after closing and reopening Safari. Check photo downloads and resume audio after a call or screen lock.
+- [ ] Try an actual standard gamepad and compare the left stick and trigger response to the keyboard and touch layouts.

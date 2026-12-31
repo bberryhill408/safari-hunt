@@ -1,0 +1,415 @@
+import { preferences } from './preferences.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x) => Math.max(-1, Math.min(1, x));
+const dead = (x, d) => (Math.abs(x) > d ? (x - Math.sign(x) * d) / (1 - d) : 0);
+const blank = { x: 0, y: 0, sprint: false, crouch: false, fire: false, tap: false, handbrake: false };
+const aliases = {
+  ArrowUp: 'moveUp',
+  ArrowDown: 'moveDown',
+  ArrowLeft: 'moveLeft',
+  ArrowRight: 'moveRight',
+  ControlLeft: 'crouch',
+  ControlRight: 'crouch',
+};
+
+export function createControls(actions) {
+  const { settings, bindings } = preferences(actions);
+  const pad = $('pad'),
+    stick = $('stick'),
+    knob = $('knob'),
+    root = document.documentElement;
+  const input = { ...blank, touch: matchMedia('(pointer:coarse)').matches };
+  const contacts = new Map(),
+    keys = new Set();
+  const playing = () => actions.mode() === 'play';
+  let joy = null,
+    mouseDown = false,
+    heldAim = false,
+    selection = 0,
+    wasLocked = false;
+  let wasDriving = false,
+    previousButtons = 0,
+    padFire = false;
+  root.toggleAttribute('data-touch', input.touch);
+
+  function touchMode(touch) {
+    if (input.touch === touch) return;
+    input.touch = touch;
+    root.toggleAttribute('data-touch', touch);
+  }
+  function rest() {
+    joy = null;
+    stick.style.left = stick.style.top = knob.style.transform = '';
+    stick.classList.remove('on');
+  }
+  function reset() {
+    for (const p of contacts.values()) p.target.classList.remove('active');
+    contacts.clear();
+    keys.clear();
+    rest();
+    mouseDown = padFire = false;
+    if (heldAim) {
+      heldAim = false;
+      actions.aim(false);
+    }
+    Object.assign(input, blank);
+    $('crouch').classList.remove('on');
+  }
+  function pause() {
+    reset();
+    if (playing()) actions.pause();
+  }
+  function lock() {
+    if (!playing() || input.touch || document.pointerLockElement) return;
+    // Mobile Safari and embedded previews can lack pointer lock. Mouse look
+    // remains available with an unlocked cursor over the play area.
+    try {
+      pad.requestPointerLock?.()?.catch?.(() => {});
+    } catch {}
+  }
+  const resume = () => {
+    actions.resume();
+    lock();
+  };
+  const modes = [
+    ['safariMode', 'Track wildlife and survive the hunt.'],
+    ['explorerMode', 'Explore safely with a camera.'],
+    ['trialMode', 'Race the clock through the hills.'],
+  ];
+  modes.forEach(([id, hint], index) => {
+    $(id).onclick = () => {
+      selection = index;
+      modes.forEach(([button], i) => $(button).setAttribute('aria-pressed', i === selection));
+      $('how').textContent = hint;
+      $('launch').classList.add('fresh');
+      if (!$('go').disabled)
+        $('go').textContent = ['Start Safari', 'Start Explorer', 'Start Ridge Run'][selection];
+    };
+  });
+  function launch(continuing) {
+    actions.start(continuing, selection !== 0, selection === 2 && !continuing);
+    lock();
+    // Returning to the menu should put the player's checkpoint first.
+    selection = 0;
+    $('launch').classList.remove('fresh');
+    modes.forEach(([button], i) => $(button).setAttribute('aria-pressed', i === selection));
+    $('how').textContent = modes[selection][1];
+  }
+  $('go').onclick = () => {
+    if (selection !== 2 && !$('continue').hidden) $('replaceSave').showModal();
+    else launch(false);
+  };
+  $('keepSave').onclick = () => $('replaceSave').close();
+  $('newSave').onclick = () => {
+    $('replaceSave').close();
+    launch(false);
+  };
+  $('continue').onclick = () => launch(true);
+  $('pause').onclick = $('log').onclick = pause;
+  $('resume').onclick = resume;
+  $('quit').onclick = actions.quit;
+  $('retryRun').onclick = () => {
+    resume();
+    actions.retryRun();
+  };
+  $('recover').onclick = () => {
+    resume();
+    actions.recover();
+  };
+  $('openMap').onclick = () => {
+    if (playing()) actions.map();
+  };
+  function toggleDrive() {
+    const before = actions.driving();
+    actions.toggleDrive();
+    if (actions.driving() !== before) {
+      reset();
+      wasDriving = actions.driving();
+    }
+  }
+  const commands = {
+    drive: toggleDrive,
+    aim: () => actions.aim(!actions.isAiming()),
+    crouch: () => {
+      input.crouch = !input.crouch;
+      $('crouch').classList.toggle('on', input.crouch);
+    },
+    reload: actions.reload,
+    swap: () => actions.swap(),
+    rifle: () => actions.swap('rifle'),
+    ar15: () => actions.swap('ar15'),
+    camera: actions.camera,
+    recenter: actions.recenter,
+    recover: actions.recover,
+    binoculars: actions.binoculars,
+    shoulder: actions.shoulder,
+    zoomIn: () => actions.zoom(1),
+    zoomOut: () => actions.zoom(-1),
+    map: actions.map,
+    pause,
+  };
+  function command(key) {
+    if (!playing() || !key) return;
+    if (['camera', 'recover'].includes(key) && !actions.driving()) return;
+    if (
+      [
+        'aim',
+        'crouch',
+        'reload',
+        'swap',
+        'rifle',
+        'ar15',
+        'binoculars',
+        'shoulder',
+        'zoomIn',
+        'zoomOut',
+      ].includes(key) &&
+      actions.driving()
+    )
+      return;
+    commands[key]?.();
+  }
+
+  function look(dx, dy, scale = 1) {
+    if (!playing() || !Number.isFinite(dx + dy)) return;
+    const speed = (actions.isAiming() ? settings.aimSpeed : settings.sensitivity) * scale;
+    actions.look(dx * speed, dy * (settings.invert ? -speed : speed));
+  }
+
+  // Mouse buttons use independent down/up events, since pointerdown only
+  // fires for the first pressed button during simultaneous aim + fire.
+  pad.addEventListener('mousedown', (e) => {
+    if (!playing() || e.button === 1) return;
+    e.preventDefault();
+    touchMode(false);
+    lock();
+    if (actions.driving()) return;
+    if (e.button === 2) {
+      heldAim = !settings.toggleAim;
+      actions.aim(heldAim || !actions.isAiming());
+    } else if (e.button === 0) mouseDown = input.tap = true;
+  });
+  addEventListener('mouseup', (e) => {
+    if (e.button === 0) mouseDown = false;
+    if (e.button === 2 && heldAim) {
+      heldAim = false;
+      actions.aim(false);
+    }
+  });
+  addEventListener('mousemove', (e) => {
+    if (!input.touch && (document.pointerLockElement === pad || e.target === pad))
+      look(e.movementX, e.movementY, 0.59);
+  });
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === pad;
+    if (locked && !playing()) {
+      document.exitPointerLock?.();
+      return;
+    }
+    if (!locked && wasLocked && playing()) pause();
+    wasLocked = locked;
+  });
+  pad.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      command(e.deltaY < 0 ? 'zoomIn' : 'zoomOut');
+    },
+    { passive: false },
+  );
+  addEventListener('contextmenu', (e) => {
+    if (playing()) e.preventDefault();
+  });
+  addEventListener('keydown', (e) => {
+    if ($('preferences').open || e.metaKey || e.altKey || e.repeat) return;
+    if (e.code === bindings.map && document.body.classList.contains('atlas')) {
+      e.preventDefault();
+      resume();
+      return;
+    }
+    if (e.code === 'Escape') {
+      if (playing()) pause();
+      else if (actions.mode() === 'pause' || document.body.classList.contains('atlas')) resume();
+      return;
+    }
+    if (!playing()) return;
+    const key = aliases[e.code] || Object.keys(bindings).find((k) => bindings[k] === e.code);
+    if (!key) return;
+    e.preventDefault();
+    keys.add(e.code);
+    command(key);
+  });
+  addEventListener('keyup', (e) => keys.delete(e.code));
+
+  function moveStick(x, y) {
+    const dx = x - joy.ox,
+      dy = actions.driving() ? 0 : y - joy.oy;
+    const length = Math.hypot(dx, dy),
+      radius = joy.radius;
+    const fraction = dead(Math.min(length / radius, 1), 0.09);
+    joy.x = (dx / (length || 1)) * fraction;
+    joy.y = (-dy / (length || 1)) * fraction;
+    knob.style.transform = 'translate(' + joy.x * 39 + 'px,' + -joy.y * 39 + 'px)';
+  }
+  function begin(e) {
+    if (!playing()) return;
+    const surface = e.currentTarget === pad;
+    if (e.pointerType === 'mouse' && surface) return;
+    e.preventDefault();
+    if (e.pointerType !== 'mouse') touchMode(true);
+    const target = e.currentTarget;
+    const p = { target, type: target.id, x: e.clientX, y: e.clientY };
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {}
+    if (surface) {
+      const left = settings.leftHanded ? innerWidth - e.clientX : e.clientX;
+      if (!joy && left < innerWidth * 0.45) {
+        const bounds = stick.getBoundingClientRect();
+        const cx = bounds.left + bounds.width / 2,
+          cy = bounds.top + bounds.height / 2;
+        // Drag from anywhere or press a direction on the visible stick.
+        const anchored = Math.abs(cx - p.x) < bounds.width / 2 && Math.abs(cy - p.y) < bounds.height / 2;
+        joy = p;
+        p.type = 'stick';
+        p.ox = anchored ? cx : p.x;
+        p.oy = anchored ? cy : p.y;
+        p.radius = bounds.width * 0.38 || 44;
+        stick.style.left = p.ox + 'px';
+        stick.style.top = p.oy + 'px';
+        stick.classList.add('on');
+        moveStick(e.clientX, e.clientY);
+      } else p.type = 'look';
+    } else if (['fire', 'gas', 'brake', 'handbrake'].includes(p.type)) {
+      target.classList.add('active');
+      if (p.type === 'fire') input.tap = true;
+    } else {
+      command(p.type === 'bino' ? 'binoculars' : p.type);
+      return;
+    }
+    contacts.set(e.pointerId, p);
+  }
+  pad.addEventListener('pointerdown', begin);
+  document
+    .querySelectorAll('#actions button')
+    .forEach((button) => button.addEventListener('pointerdown', begin));
+  addEventListener('pointermove', (e) => {
+    const p = contacts.get(e.pointerId);
+    if (!p || !playing()) return;
+    if (p.type === 'stick') moveStick(e.clientX, e.clientY);
+    else if (p.type === 'look' || p.type === 'fire') {
+      look(e.clientX - p.x, e.clientY - p.y, 1.36);
+      p.x = e.clientX;
+      p.y = e.clientY;
+    }
+  });
+  function lift(e) {
+    const p = contacts.get(e.pointerId);
+    if (!p) return;
+    contacts.delete(e.pointerId);
+    if (p === joy) rest();
+    if (p.type === 'fire' && e.type === 'pointercancel') input.tap = false;
+    for (const other of contacts.values()) if (other.target === p.target) return;
+    p.target.classList.remove('active');
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventListener(event, lift);
+  document.addEventListener('gesturestart', (e) => {
+    if (playing()) e.preventDefault();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pause();
+  });
+  addEventListener('blur', pause);
+  addEventListener('pagehide', pause);
+  addEventListener('orientationchange', reset);
+  screen.orientation?.addEventListener?.('change', reset);
+
+  const gamepadActions = [
+    'drive',
+    'crouch',
+    'reload',
+    'swap',
+    'shoulder',
+    'binoculars',
+    '',
+    '',
+    'map',
+    'pause',
+    'sprint',
+    'recenter',
+    'zoomIn',
+    'zoomOut',
+    'camera',
+    'recover',
+  ];
+  function update(dt) {
+    if (!playing()) return;
+    const driving = actions.driving();
+    if (wasDriving !== driving) {
+      reset();
+      wasDriving = driving;
+    }
+    const pressed = (key, alt) => keys.has(bindings[key]) || keys.has(alt);
+    const dx = +pressed('moveRight', 'ArrowRight') - pressed('moveLeft', 'ArrowLeft');
+    const dy = +pressed('moveUp', 'ArrowUp') - pressed('moveDown', 'ArrowDown');
+    let x = joy?.x || 0,
+      y = joy?.y || 0;
+    let fire = mouseDown,
+      brake = false,
+      gas = false,
+      handbrake = keys.has(bindings.handbrake);
+    let sprint = keys.has(bindings.sprint) || Math.hypot(x, y) > 0.87;
+    for (const p of contacts.values()) {
+      if (p.type === 'gas') gas = true;
+      if (p.type === 'brake') brake = true;
+      if (p.type === 'handbrake') handbrake = true;
+      if (p.type === 'fire') fire = true;
+    }
+    if (driving) y = brake ? -1 : +gas;
+    let gp;
+    try {
+      gp = navigator.getGamepads?.()[0];
+    } catch {}
+    if (gp?.mapping === 'standard') {
+      let buttons = 0;
+      for (let i = 0; i < gamepadActions.length; i++) if (gp.buttons[i]?.pressed) buttons |= 1 << i;
+      const down = buttons & ~previousButtons;
+      previousButtons = buttons;
+      if (down & (1 << 9)) return pause();
+      for (let i = 0; i < gamepadActions.length; i++) {
+        if (down & (1 << i) && i !== 1 && i !== 10) command(gamepadActions[i]);
+      }
+      if (!playing() || driving !== actions.driving()) return;
+      const lt = gp.buttons[6].value,
+        rt = gp.buttons[7].value;
+      x ||= dead(gp.axes[0], 0.15);
+      if (driving) {
+        y ||= lt > 0.08 ? -lt : rt;
+        handbrake ||= !!(buttons & 2);
+      } else {
+        y ||= -dead(gp.axes[1], 0.15);
+        if (down & 2) command('crouch');
+        if (down & 64) command('aim');
+        sprint ||= !!(buttons & (1 << 10));
+        fire ||= rt > 0.35;
+        if (rt > 0.35 && !padFire) input.tap = true;
+        padFire = rt > 0.35;
+      }
+      const rx = dead(gp.axes[2], 0.12),
+        ry = dead(gp.axes[3], 0.12);
+      if (rx || ry) look(rx, ry, 590 * dt);
+    }
+    if (dx) x = dx;
+    if (dy) y = dy;
+    if (driving) {
+      x = Math.sign(x) * Math.pow(Math.abs(x), 1.25 / settings.steering);
+    }
+    input.x = clamp(x);
+    input.y = clamp(y);
+    input.handbrake = handbrake;
+    input.sprint = sprint;
+    input.fire = !!fire && !driving;
+  }
+  return { input, settings, reset, update };
+}

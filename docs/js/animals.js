@@ -1,204 +1,529 @@
 import * as THREE from '../lib/three.module.min.js';
 import { rr } from './geo.js';
-import { ground, riverDist, riverX, collide, WATER, BOUND, lerp } from './world.js';
+import { ground, riverDist, riverX, collide, boom, cover, WATER, BOUND, lerp } from './world.js';
 import { SPECIES, HERDS } from './species.js';
 import { models, skinned } from './assets.js';
 import { sfx } from './audio.js';
 
-const tmp = new THREE.Vector3(), turn = (a, b, m) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + Math.max(-m, Math.min(m, d)); };
+const tmp = new THREE.Vector3(),
+  turn = (a, b, m) => {
+    let d = (b - a) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return a + Math.max(-m, Math.min(m, d));
+  };
 export { turn };
 
 /** How far each grazer lowers its head to feed. */
-const GRAZE = { giraffe: .35, zebra: .95, impala: 1, kudu: .7, wildebeest: .45, buffalo: .1, elephant: .12, rhino: .3, hippo: .3, warthog: .35, ostrich: 1.2, cheetah: .1 };
+const GRAZE = {
+  giraffe: 0.35,
+  zebra: 0.95,
+  impala: 1,
+  kudu: 0.7,
+  wildebeest: 0.45,
+  buffalo: 0.1,
+  elephant: 0.12,
+  rhino: 0.3,
+  hippo: 0.3,
+  warthog: 0.35,
+  ostrich: 1.2,
+  cheetah: 0.1,
+};
 class Animal {
   constructor(kind, herd, i, scene) {
-    this.kind = kind; this.spec = SPECIES[kind]; this.herd = herd;
-    const m = this.model = models[kind === 'lion' && i > 0 ? 'lioness' : kind];
-    this.scale = rr(.92, 1.08) * (['elephant', 'zebra', 'giraffe'].includes(kind) && i > 2 && i % 3 === 0 ? .65 : 1);
-    this.root = new THREE.Group(); this.tilt = new THREE.Group(); this.root.add(this.tilt); this.tilt.scale.setScalar(this.scale);
-    const { mesh, bones } = skinned(m); this.mesh = mesh; this.near = true; this.tilt.add(mesh); this.bones = bones; this.head = bones[9]; this.tail = bones[10]; this.legs = [1, 2, 3, 4].map(i => bones[i]); this.shins = [5, 6, 7, 8].map(i => bones[i]);
-    this.radius = m.width; this.length = m.length;
-    this.root.traverse(o => { o.userData.animal = this; }); scene.add(this.root);
-    this.p = this.root.position; this.place();
+    this.kind = kind;
+    this.spec = SPECIES[kind];
+    this.herd = herd;
+    const m = (this.model = models[kind === 'lion' && i > 0 ? 'lioness' : kind]);
+    this.scale =
+      rr(0.92, 1.08) * (['elephant', 'zebra', 'giraffe'].includes(kind) && i > 2 && i % 3 === 0 ? 0.65 : 1);
+    this.root = new THREE.Group();
+    this.tilt = new THREE.Group();
+    this.root.add(this.tilt);
+    this.tilt.scale.setScalar(this.scale);
+    const { mesh, bones } = skinned(m);
+    this.mesh = mesh;
+    this.near = true;
+    this.tilt.add(mesh);
+    this.bones = bones;
+    this.head = bones[9];
+    this.tail = bones[10];
+    this.legs = [1, 2, 3, 4].map((i) => bones[i]);
+    this.shins = [5, 6, 7, 8].map((i) => bones[i]);
+    this.radius = m.width;
+    this.length = m.length;
+    this.root.traverse((o) => {
+      o.userData.animal = this;
+    });
+    scene.add(this.root);
+    this.temper = rr(0.84, 1.16);
+    this.p = this.root.position;
+    this.place();
   }
   place() {
-    const h = this.herd, a = rr(0, 6.28), r = Math.sqrt(rr(0, 1)) * h.r;
+    const h = this.herd,
+      a = rr(0, 6.28),
+      r = Math.sqrt(rr(0, 1)) * h.r;
     this.p.set(h.x + Math.cos(a) * r, 0, h.z + Math.sin(a) * r);
-    if (this.kind === 'crocodile') { this.p.z = h.z; this.p.x = riverX(h.z) + rr(-4, 4); }
-    collide(this.p, .5);
-    this.yaw = rr(0, 6.28); this.hp = this.spec.hp; this.state = 'idle'; this.t = rr(0, 5); this.speed = 0; this.phase = rr(0, 6); this.graze = 0; this.dead = 0; this.cool = 0; this.lunge = 0; this.goal = null; this.pitch = 0; this.anger = 0; this.lost = 0;
-    this.tilt.rotation.set(0, 0, 0); this.tilt.position.y = 0; this.root.visible = true; this.y = null;
+    if (this.kind === 'crocodile') {
+      this.p.z = h.z;
+      this.p.x = riverX(h.z) + rr(-4, 4);
+    }
+    collide(this.p, 0.5);
+    this.yaw = rr(0, 6.28);
+    this.hp = this.spec.hp;
+    this.state = 'idle';
+    this.t = rr(0, 5);
+    this.speed = 0;
+    this.phase = rr(0, 6);
+    this.graze = 0;
+    this.dead = 0;
+    this.cool = 0;
+    this.lunge = 0;
+    this.goal = null;
+    this.pitch = 0;
+    this.anger = 0;
+    this.lost = 0;
+    this.tilt.rotation.set(0, 0, 0);
+    this.tilt.position.y = 0;
+    this.root.visible = true;
+    this.y = this.p.y = ground(this.p.x, this.p.z);
+    this.avoid = 0;
+    this.sense = 0;
+    this.gait = 0;
+    this.age = 0;
+    this.pending = 0;
+    this.threat = null;
   }
-  detail(near) { if (near !== this.near) { this.near = near; this.mesh.geometry = this.model.geos[near ? 'near' : 'far']; } }
-  set(s, t = 0) { this.state = s; this.t = t; }
-  provoke() { if (this.spec.dmg) { this.anger = 14; if (this.state !== 'attack') this.set('attack'); this.lost = 0; } }
+  detail(near) {
+    if (near !== this.near) {
+      this.near = near;
+      this.mesh.geometry = this.model.geos[near ? 'near' : 'far'];
+    }
+  }
+  set(s, t = 0) {
+    this.state = s;
+    this.t = t;
+  }
+  provoke() {
+    if (this.spec.dmg) {
+      this.anger = 14;
+      if (this.state !== 'attack') this.set('attack');
+      this.lost = 0;
+    }
+  }
 
   update(dt, g) {
-    const s = this.spec, p = this.p, foe = g.focus, dx = foe.x - p.x, dz = foe.z - p.z, d = Math.hypot(dx, dz);
-    this.root.visible = d < 260; this.mesh.castShadow = d < 45; this.detail(d < (this.near ? 30 : 27) * (g.zoom ? 2.2 : 1));
+    const s = this.spec,
+      p = this.p,
+      foe = g.focus,
+      dx = foe.x - p.x,
+      dz = foe.z - p.z,
+      d = Math.hypot(dx, dz);
+    this.root.visible = d < 260;
+    this.mesh.castShadow = d < 45;
+    this.detail(d < (this.near ? 30 : 27) * (g.zoom ? 2.2 : 1));
     if (this.dead) {
-      this.dead += dt; const k = Math.min(1, this.dead / .55);
-      this.tilt.rotation.z = 1.5 * k * k * this.fall; this.tilt.position.y = this.radius * .9 * this.scale * k;
-      if (this.kind === 'crocodile') { this.tilt.rotation.z = 3 * k * this.fall; this.tilt.position.y = .55 * k; }
-      if (this.dead > 22) this.tilt.position.y -= (this.dead - 22) * .5;
+      this.dead += dt;
+      const k = Math.min(1, this.dead / 0.55);
+      this.tilt.rotation.z = 1.5 * k * k * this.fall;
+      this.tilt.position.y = this.radius * 0.9 * this.scale * k;
+      if (this.kind === 'crocodile') {
+        this.tilt.rotation.z = 3 * k * this.fall;
+        this.tilt.position.y = 0.55 * k;
+      }
+      if (this.dead > 22) this.tilt.position.y -= (this.dead - 22) * 0.5;
       if (this.dead > 25) this.root.visible = false;
       if (this.dead > 40 && Math.hypot(this.herd.x - foe.x, this.herd.z - foe.z) > 130) this.place();
       return;
     }
     // Far animals stay dormant.
-    if (d > 230 && this.state === 'idle') return;
-    this.cool -= dt; this.t -= dt; this.lunge = Math.max(0, this.lunge - dt * 3); this.anger = Math.max(0, this.anger - dt);
-    const croc = this.kind === 'crocodile', rd = croc ? riverDist(p.x, p.z) : 99, onFoot = !g.driving;
-    let want = 0, dir = this.yaw, tr = 3;
+    if (d > 250 && this.state === 'idle') return;
+    // Distant herds graze at a reduced rate. Always wake immediately on approach.
+    this.pending += dt;
+    if (d > (g.zoom ? 130 : 85) && this.state === 'idle' && this.pending < (d > 150 ? 0.2 : 0.08)) return;
+    dt = this.pending;
+    this.pending = 0;
+    this.age += dt;
+    this.avoid -= dt;
+    if ((this.sense -= dt) <= 0) {
+      this.sense = 0.32 * this.temper;
+      this.clear = d < 3 || (d < 65 && boom(p, dx / d, dz / d, d) > d - 0.6);
+    }
+    this.cool -= dt;
+    this.t -= dt;
+    this.lunge = Math.max(0, this.lunge - dt * 3);
+    this.anger = Math.max(0, this.anger - dt);
+    const croc = this.kind === 'crocodile',
+      rd = croc ? riverDist(p.x, p.z) : 99,
+      onFoot = !g.driving;
+    let want = 0,
+      dir = this.yaw,
+      tr = 3;
 
     if (this.state === 'attack') {
       const off = croc && (rd > 24 || riverDist(foe.x, foe.z) > 27);
-      this.lost = d > 65 || (g.driving && !s.ram) ? this.lost + dt : 0;
-      if (off || this.lost > 4 || g.over || (g.driving && croc)) { this.set('return', 2.5); this.anger = 0; }
-      else {
+      this.lost = d > 65 || (!this.clear && d > 8) || (g.driving && !s.ram) ? this.lost + dt : 0;
+      if (off || this.lost > 4 || g.over || (g.driving && croc)) {
+        this.set('return', 2.5);
+        this.anger = 0;
+      } else {
         // Pack members spread out around the target before closing in.
-        const spread = d > 7 && this.herd.list.length > 1 ? Math.sin(this.herd.list.indexOf(this) * 2.4) * Math.min(.6, d * .025) : 0;
-        dir = Math.atan2(dx, dz) + spread; want = s.run; tr = 6;
-        const reach = s.reach * (this.scale * .5 + .5) + (g.driving ? 1.3 : 0);
-        if (d < reach) {
+        const spread =
+          d > 7 && this.herd.list.length > 1
+            ? Math.sin(this.herd.list.indexOf(this) * 2.4) * Math.min(0.6, d * 0.025)
+            : 0;
+        dir = Math.atan2(dx, dz) + spread;
+        want = s.run;
+        tr = 6;
+        const reach = s.reach * (this.scale * 0.5 + 0.5) + (g.driving ? 1.3 : 0);
+        if (d < reach && this.clear) {
           want = g.driving ? 0 : 1.5;
-          if (this.cool <= 0) { this.cool = s.ram ? 1.7 : 1.15; this.lunge = 1; if (onFoot) g.hurt(s.dmg, this); else if (s.ram) g.ramTruck(s.ram, this); }
-        } else if (this.cool > (s.ram ? .9 : .7)) want *= .3;
+          if (this.cool <= 0) {
+            this.cool = s.ram ? 1.7 : 1.15;
+            this.lunge = 1;
+            if (onFoot) g.hurt(s.dmg, this);
+            else if (s.ram) g.ramTruck(s.ram, this);
+          }
+        } else if (this.cool > (s.ram ? 0.9 : 0.7)) want *= 0.3;
       }
     } else if (this.state === 'warn') {
-      dir = Math.atan2(dx, dz); tr = 4;
+      dir = Math.atan2(dx, dz);
+      tr = 4;
       if (d > this.range() * 2) this.set('idle', 2);
     } else if (this.state === 'flee') {
-      want = s.run; tr = 4.5; dir = Math.atan2(-dx, -dz) + this.jit;
+      want = s.run;
+      tr = 4.5;
+      const threat = this.threat || foe;
+      dir = Math.atan2(p.x - threat.x, p.z - threat.z) + this.jit;
+      if (this.threat && this.t < 0) this.threat = null;
       if (Math.hypot(p.x, p.z) > BOUND - 25) dir = Math.atan2(-p.x, -p.z);
       if (this.t < 0 && d > 60) this.set('idle', 1);
     } else {
       if (!this.goal && this.t < 0) {
-        if (Math.random() < .55 || this.state === 'return') {
-          const h = this.herd, a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * h.r;
+        if (Math.random() < 0.55 || this.state === 'return') {
+          const h = this.herd,
+            a = Math.random() * 6.28,
+            r = Math.sqrt(Math.random()) * h.r;
           this.goal = { x: h.x + Math.cos(a) * r, z: h.z + Math.sin(a) * r };
-          if (croc) { this.goal.z = p.z + (h.z - p.z) * .5 + (Math.random() - .5) * 24; this.goal.x = riverX(this.goal.z) + (Math.random() - .5) * 8; }
+          if (croc) {
+            this.goal.z = p.z + (h.z - p.z) * 0.5 + (Math.random() - 0.5) * 24;
+            this.goal.x = riverX(this.goal.z) + (Math.random() - 0.5) * 8;
+          }
         } else this.t = 2 + Math.random() * 6;
       }
       if (croc && onFoot && d < 40 && riverDist(foe.x, foe.z) < 30 && !g.over) {
         // Drift towards prey standing near the bank.
-        const z = foe.z, side = Math.sign(foe.x - riverX(z)); this.goal = { x: riverX(z) + side * 6, z };
+        const z = foe.z,
+          side = Math.sign(foe.x - riverX(z));
+        this.goal = { x: riverX(z) + side * 6, z };
       }
       if (this.goal) {
-        const gx = this.goal.x - p.x, gz = this.goal.z - p.z, gd = Math.hypot(gx, gz);
-        want = gd > 40 ? s.run * .5 : croc && d < 40 ? 2.4 : s.walk; dir = Math.atan2(gx, gz);
-        if (gd < 1.5) { this.goal = null; this.t = 2 + Math.random() * 7; if (this.state === 'return') this.state = 'idle'; want = 0; }
+        const gx = this.goal.x - p.x,
+          gz = this.goal.z - p.z,
+          gd = Math.hypot(gx, gz);
+        want = gd > 40 ? s.run * 0.5 : croc && d < 40 ? 2.4 : s.walk;
+        dir = Math.atan2(gx, gz);
+        if (gd < 1.5) {
+          this.goal = null;
+          this.t = 2 + Math.random() * 7;
+          if (this.state === 'return') this.state = 'idle';
+          want = 0;
+        }
       }
     }
 
     // Reactions to the hunter and the truck
     if (this.state !== 'attack' && this.state !== 'flee' && !g.over) {
-      const r = this.range();
-      if (s.fear) { if (d < (g.driving ? s.fear * (.6 + Math.min(1, g.speed / 12) * .6) : g.crouch ? s.fear * .6 : s.fear)) this.herd.flee(); }
-      else if (onFoot && (this.state !== 'return' || this.t < -1)) {
-        if (d < r && (!croc || riverDist(foe.x, foe.z) < 21)) { this.herd.attack(g); }
-        else if (!croc && d < r * 1.7 && this.state === 'idle' && !s.stalk) { this.set('warn'); this.goal = null; g.warn(this); }
-      } else if (s.ram && g.driving && d < s.charge * .55) this.herd.attack(g, this);
+      const awareness = this.temper * (this.clear ? 1 : 0.48) * (d < 45 ? 1 - cover(p.x, p.z) * 0.22 : 1);
+      const r = this.range() * awareness;
+      if (s.fear) {
+        const noise = g.driving
+          ? 0.7 + Math.min(1, g.speed / 12) * 0.9
+          : g.crouch
+            ? 0.55
+            : g.speed > 5
+              ? 1.25
+              : 1;
+        const downwind = (dx * 0.89 + dz * 0.45) / Math.max(d, 1);
+        if (d < s.fear * noise * awareness * (1 - 0.18 * downwind)) this.herd.flee();
+      } else if (g.explorer) {
+        if (d < 8) this.herd.flee(3);
+      } else if (onFoot && (this.state !== 'return' || this.t < -1)) {
+        if (d < r && (!croc || riverDist(foe.x, foe.z) < 21)) {
+          this.herd.attack(g);
+        } else if (!croc && d < r * 1.7 && this.state === 'idle' && !s.stalk) {
+          this.set('warn');
+          this.goal = null;
+          g.warn(this);
+        }
+      } else if (s.ram && g.driving && d < s.charge * 0.55) this.herd.attack(g, this);
     }
 
+    if (this.avoid > 0) dir += this.detour;
     this.yaw = turn(this.yaw, dir, tr * dt * (want > 0 || this.state === 'warn' ? 1 : 0));
     this.speed += Math.max(-14 * dt, Math.min(12 * dt, want - this.speed));
-    let nx = Math.sin(this.yaw) * this.speed, nz = Math.cos(this.yaw) * this.speed;
-    for (const o of this.herd.list) if (o !== this && !o.dead) {
-      const ox = p.x - o.p.x, oz = p.z - o.p.z, q = ox * ox + oz * oz, min = (this.radius + o.model.radius) * 1.25;
-      if (q < min * min && q > .0001) { const l = Math.sqrt(q), f = (min - l) * 2.5; nx += ox / l * f; nz += oz / l * f; }
-    }
-    p.x += nx * dt; p.z += nz * dt;
+    let nx = Math.sin(this.yaw) * this.speed,
+      nz = Math.cos(this.yaw) * this.speed;
+    for (const o of this.herd.list)
+      if (o !== this && !o.dead) {
+        const ox = p.x - o.p.x,
+          oz = p.z - o.p.z,
+          q = ox * ox + oz * oz,
+          min = (this.radius * this.scale + o.radius * o.scale) * 1.25;
+        if (q < min * min && q > 0.0001) {
+          const l = Math.sqrt(q),
+            f = (min - l) * 2.5;
+          nx += (ox / l) * f;
+          nz += (oz / l) * f;
+        }
+      }
+    p.x += nx * dt;
+    p.z += nz * dt;
     // Keep bodies from passing through the hunter.
-    const gap = this.model.length * .36 * this.scale + .3;
-    if (onFoot && !g.over && d < gap && d > .01) { p.x -= dx / d * (gap - d); p.z -= dz / d * (gap - d); }
-    if (this.speed > .1) collide(p, this.radius * .6);
+    const gap = this.model.length * 0.36 * this.scale + 0.3;
+    if (onFoot && !g.over && d < gap && d > 0.01) {
+      p.x -= (dx / d) * (gap - d);
+      p.z -= (dz / d) * (gap - d);
+    }
+    if (collide(p, this.radius * this.scale * 0.82) && this.avoid <= 0 && want > 0.1) {
+      this.avoid = 0.72;
+      this.detour = this.temper > 1 ? 1.3 : -1.3;
+      if (this.state === 'idle') {
+        this.goal = null;
+        this.t = 1;
+      }
+    }
 
-    const L = this.model.length * .35, sx = Math.sin(this.yaw) * L, sz = Math.cos(this.yaw) * L, gy = ground(p.x, p.z), swim = this.kind === 'hippo' ? WATER - .95 : croc ? WATER - (d < 40 && this.state !== 'attack' ? .4 : .3) : -99;
-    const y = Math.max(gy, swim); this.y = this.y === null ? y : lerp(this.y, y, Math.min(1, dt * 10)); p.y = this.y;
-    const slope = y > gy + .01 ? 0 : Math.atan2(ground(p.x + sx, p.z + sz) - ground(p.x - sx, p.z - sz), 2 * L);
+    const L = this.model.length * 0.35,
+      sx = Math.sin(this.yaw) * L,
+      sz = Math.cos(this.yaw) * L,
+      gy = ground(p.x, p.z),
+      swim =
+        this.kind === 'hippo'
+          ? WATER - 0.95
+          : croc
+            ? WATER - (d < 40 && this.state !== 'attack' ? 0.4 : 0.3)
+            : -99;
+    const y = Math.max(gy, swim);
+    this.y = this.y === null ? y : lerp(this.y, y, Math.min(1, dt * 10));
+    p.y = this.y;
+    const slope =
+      y > gy + 0.01 ? 0 : Math.atan2(ground(p.x + sx, p.z + sz) - ground(p.x - sx, p.z - sz), 2 * L);
     this.pitch = lerp(this.pitch, slope, Math.min(1, dt * 6));
-    this.root.rotation.y = this.yaw; this.tilt.rotation.x = -this.pitch - this.lunge * .22;
+    this.root.rotation.y = this.yaw;
+    this.tilt.rotation.x = -this.pitch - this.lunge * 0.22;
     this.animate(dt, croc);
   }
-  range() { return this.spec.aggro || this.spec.charge || 0; }
+  range() {
+    return this.spec.aggro || this.spec.charge || 0;
+  }
   animate(dt, croc) {
-    const v = this.speed, m = this.model, leg = m.joints[1][1] * this.scale, run = v > this.spec.walk * 2.4, T = performance.now() * .001 + this.fallSeed();
-    this.phase += dt * (run ? 5 + v * .75 / Math.sqrt(leg) : v * 2.3 / Math.max(leg, .35));
-    const f = this.phase; this.gait = lerp(this.gait || 0, v < .1 ? 0 : run ? .72 : .4, Math.min(1, dt * 6));
-    const amp = this.gait, pose = (i, q, back) => {
-      // Stride around vertical while moving, and settle into the sculpted stance at rest.
-      const s = Math.sin(q), up = Math.max(0, Math.cos(q)), k = Math.min(1, amp * 3); this.legs[i].rotation.x = s * amp * -1 - m.rest[i] * k; this.shins[i].rotation.x = up * amp * (back ? 1.15 : 1.35);
-    };
-    if (croc) { const w = Math.min(1, v * .5); this.root.rotation.y += Math.sin(f) * .07 * w; this.tail.rotation.y = Math.sin(f - 1.2) * (.12 + .3 * w) + Math.sin(T * .7) * .05; this.head.rotation.y = -Math.sin(f) * .12 * w; this.head.rotation.x = this.state === 'attack' ? -.12 - this.lunge * .3 : 0; return; }
-    if (m.biped) { pose(0, f, false); pose(1, f + Math.PI, false); }
-    else if (run) { pose(0, f, false); pose(1, f + .5, false); pose(2, f + 2.7, true); pose(3, f + 3.2, true); }
-    else { pose(0, f, false); pose(1, f + Math.PI, false); pose(2, f + Math.PI * 1.35, true); pose(3, f + Math.PI * .35, true); }
-    this.tilt.position.y = run ? Math.abs(Math.sin(f)) * .1 * leg : Math.sin(f * 2) * .008 * leg * Math.min(1, amp * 3);
-    if (run) this.tilt.rotation.x += Math.sin(f + 1.2) * .05;
-    this.tail.rotation.x = run ? .35 : 0; this.tail.rotation.y = Math.sin(T * 1.7) * .25 * (Math.sin(T * .37) > 0 ? 1 : .2);
-    const eat = v < .15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0; this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
+    const v = this.speed,
+      m = this.model,
+      leg = m.joints[1][1] * this.scale,
+      run = v > this.spec.walk * 2.4,
+      T = this.age + this.fallSeed();
+    this.phase += dt * (run ? 5 + (v * 0.75) / Math.sqrt(leg) : (v * 2.3) / Math.max(leg, 0.35));
+    const f = this.phase;
+    this.gait = lerp(this.gait || 0, v < 0.1 ? 0 : run ? 0.72 : 0.4, Math.min(1, dt * 6));
+    const amp = this.gait,
+      pose = (i, q, back) => {
+        // Stride around vertical while moving, and settle into the sculpted stance at rest.
+        const s = Math.sin(q),
+          up = Math.max(0, Math.cos(q)),
+          k = Math.min(1, amp * 3);
+        this.legs[i].rotation.x = s * amp * -1 - m.rest[i] * k;
+        this.shins[i].rotation.x = up * amp * (back ? 1.15 : 1.35);
+      };
+    if (croc) {
+      const w = Math.min(1, v * 0.5);
+      this.root.rotation.y += Math.sin(f) * 0.07 * w;
+      this.tail.rotation.y = Math.sin(f - 1.2) * (0.12 + 0.3 * w) + Math.sin(T * 0.7) * 0.05;
+      this.head.rotation.y = -Math.sin(f) * 0.12 * w;
+      this.head.rotation.x = this.state === 'attack' ? -0.12 - this.lunge * 0.3 : 0;
+      return;
+    }
+    if (m.biped) {
+      pose(0, f, false);
+      pose(1, f + Math.PI, false);
+    } else if (run) {
+      pose(0, f, false);
+      pose(1, f + 0.5, false);
+      pose(2, f + 2.7, true);
+      pose(3, f + 3.2, true);
+    } else {
+      pose(0, f, false);
+      pose(1, f + Math.PI, false);
+      pose(2, f + Math.PI * 1.35, true);
+      pose(3, f + Math.PI * 0.35, true);
+    }
+    this.tilt.position.y = run
+      ? Math.abs(Math.sin(f)) * 0.1 * leg
+      : Math.sin(f * 2) * 0.008 * leg * Math.min(1, amp * 3);
+    if (run) this.tilt.rotation.x += Math.sin(f + 1.2) * 0.05;
+    this.tail.rotation.x = run ? 0.35 : 0;
+    this.tail.rotation.y = Math.sin(T * 1.7) * 0.25 * (Math.sin(T * 0.37) > 0 ? 1 : 0.2);
+    const eat = v < 0.15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0;
+    this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
     if (this.kind === 'baboon') {
       // Resting baboons sit upright.
-      const k = this.graze; this.tilt.rotation.x -= k * .7; this.tilt.position.y -= k * .1; this.legs[2].rotation.x = this.legs[3].rotation.x = -k * .8 + this.legs[2].rotation.x * (1 - k); this.legs[0].rotation.x += k * .65; this.legs[1].rotation.x += k * .65; this.head.rotation.x = k * .5; this.head.rotation.y = k * Math.sin(T * .8) * .8; return;
+      const k = this.graze;
+      this.tilt.rotation.x -= k * 0.7;
+      this.tilt.position.y -= k * 0.1;
+      this.legs[2].rotation.x = this.legs[3].rotation.x = -k * 0.8 + this.legs[2].rotation.x * (1 - k);
+      this.legs[0].rotation.x += k * 0.65;
+      this.legs[1].rotation.x += k * 0.65;
+      this.head.rotation.x = k * 0.5;
+      this.head.rotation.y = k * Math.sin(T * 0.8) * 0.8;
+      return;
     }
-    this.head.rotation.x = this.graze * (GRAZE[this.kind] ?? .5) + Math.sin(f * (run ? 1 : .5)) * .05 * Math.min(1, v) + Math.sin(T * 1.1) * .015 + (this.state === 'attack' ? .1 - this.lunge * .4 : 0);
-    if (!eat && v < .1) this.head.rotation.y = Math.sin(T * .6) * .35; else this.head.rotation.y *= .9;
+    this.head.rotation.x =
+      this.graze * (GRAZE[this.kind] ?? 0.5) +
+      Math.sin(f * (run ? 1 : 0.5)) * 0.05 * Math.min(1, v) +
+      Math.sin(T * 1.1) * 0.015 +
+      (this.state === 'attack' ? 0.1 - this.lunge * 0.4 : 0);
+    if (!eat && v < 0.1) this.head.rotation.y = Math.sin(T * 0.6) * 0.35;
+    else this.head.rotation.y *= 0.9;
   }
-  fallSeed() { return this.scale * 90; }
+  fallSeed() {
+    return this.scale * 90;
+  }
 
   /** Ray test. Returns { t, head } or null. */
   hit(o, d, pad) {
     if (this.dead || !this.root.visible) return null;
-    const [y, z, half, br] = this.model.body, S = this.scale, sk = this.model.skull, nk = this.model.joints[9]; let best = null;
+    const [y, z, half, br] = this.model.body,
+      S = this.scale,
+      sk = this.model.skull,
+      nk = this.model.joints[9];
+    let best = null;
     const ball = (c, r, head) => {
-      const x = c.x - o.x, y = c.y - o.y, z = c.z - o.z, t = x * d.x + y * d.y + z * d.z; if (t < 0) return;
-      const q = x * x + y * y + z * z - t * t, R = r + pad * Math.min(1, t / 40) ;
-      if (q < R * R && (!best || (head && !best.head) || (head === best.head && t < best.t))) best = { t: t - Math.sqrt(Math.max(0, r * r - q)), head };
+      const x = c.x - o.x,
+        y = c.y - o.y,
+        z = c.z - o.z,
+        t = x * d.x + y * d.y + z * d.z;
+      if (t < 0) return;
+      const q = x * x + y * y + z * z - t * t,
+        R = r + pad * Math.min(1, t / 40);
+      if (q < R * R && (!best || (head && !best.head) || (head === best.head && t < best.t)))
+        best = { t: Math.max(0, t - Math.sqrt(Math.max(0, r * r - q))), head };
     };
     this.root.updateMatrixWorld(true);
-    for (let i = -2; i <= 2; i++) ball(tmp.set(0, y, z + half * i / 2).applyMatrix4(this.tilt.matrixWorld), br * .95 * S, false);
-    if (this.model.joints[1][1] > .55) for (const q of [half, -half]) ball(tmp.set(0, y * .45, z + q).applyMatrix4(this.tilt.matrixWorld), br * .55 * S, false);
-    if (this.kind === 'giraffe') for (let i = 1; i < 5; i++) ball(tmp.set(0, (sk[1] - nk[1]) * i / 5, (sk[2] - nk[2]) * i / 5).applyMatrix4(this.head.matrixWorld), .25 * S, false);
-    ball(tmp.set(0, sk[1] - nk[1], sk[2] - nk[2]).applyMatrix4(this.head.matrixWorld), this.model.skullR * S, true);
+    for (let i = -2; i <= 2; i++)
+      ball(tmp.set(0, y, z + (half * i) / 2).applyMatrix4(this.tilt.matrixWorld), br * 0.95 * S, false);
+    if (this.model.joints[1][1] > 0.55)
+      for (const q of [half, -half])
+        ball(tmp.set(0, y * 0.45, z + q).applyMatrix4(this.tilt.matrixWorld), br * 0.55 * S, false);
+    if (this.kind === 'giraffe')
+      for (let i = 1; i < 5; i++)
+        ball(
+          tmp
+            .set(0, ((sk[1] - nk[1]) * i) / 5, ((sk[2] - nk[2]) * i) / 5)
+            .applyMatrix4(this.head.matrixWorld),
+          0.25 * S,
+          false,
+        );
+    ball(
+      tmp.set(0, sk[1] - nk[1], sk[2] - nk[2]).applyMatrix4(this.head.matrixWorld),
+      this.model.skullR * S,
+      true,
+    );
     return best;
   }
   damage(n) {
-    this.hp -= n; if (this.hp > 0) return false;
-    this.dead = .001; this.fall = Math.random() < .5 ? 1 : -1; return true;
+    this.hp -= n;
+    if (this.hp > 0) return false;
+    this.dead = 0.001;
+    this.fall = Math.random() < 0.5 ? 1 : -1;
+    return true;
   }
 }
 
 class Herd {
   constructor([kind, n, x, z, r], scene) {
-    this.kind = kind; this.x = x === 'r' ? riverX(z) : x; this.z = z; this.r = r;
+    this.kind = kind;
+    this.x = x === 'r' ? riverX(z) : x;
+    this.z = z;
+    this.r = r;
     this.list = Array.from({ length: n }, (_, i) => new Animal(kind, this, i, scene));
   }
-  flee(t = 7) { if (this.kind === 'baboon' && this.list.some(a => !a.dead && a.state !== 'flee')) sfx.call('baboon'); for (const a of this.list) if (!a.dead && a.state !== 'flee') { a.set('flee', t + Math.random() * 3); a.jit = (Math.random() - .5) * .7; a.goal = null; } }
+  flee(t = 7, threat = null) {
+    if (this.kind === 'baboon' && this.list.some((a) => !a.dead && a.state !== 'flee')) sfx.call('baboon');
+    for (const a of this.list)
+      if (!a.dead && a.state !== 'flee') {
+        a.threat = threat;
+        a.set('flee', t + Math.random() * 3);
+        a.jit = (Math.random() - 0.5) * 0.7;
+        a.goal = null;
+      }
+  }
   attack(g, only) {
     let fresh = false;
     // Lions and hyenas attack together; heavy animals charge one at a time.
-    for (const a of this.list) if (!a.dead && a.state !== 'attack' && (this.pack() || a === only || (!only && a === this.nearest(g.focus)))) { a.set('attack'); a.goal = null; a.lost = 0; fresh = true; }
-    if (fresh) g.attacked(this.list.find(a => a.state === 'attack'));
+    for (const a of this.list)
+      if (
+        !a.dead &&
+        a.state !== 'attack' &&
+        (this.pack() || a === only || (!only && a === this.nearest(g.focus)))
+      ) {
+        a.set('attack');
+        a.goal = null;
+        a.lost = 0;
+        fresh = true;
+      }
+    if (fresh) g.attacked(this.list.find((a) => a.state === 'attack'));
   }
-  nearest(p) { return this.list.filter(a => !a.dead).sort((a, b) => a.p.distanceToSquared(p) - b.p.distanceToSquared(p))[0]; }
-  pack() { return this.kind === 'lion' || this.kind === 'hyena'; }
+  nearest(p) {
+    return this.list
+      .filter((a) => !a.dead)
+      .sort((a, b) => a.p.distanceToSquared(p) - b.p.distanceToSquared(p))[0];
+  }
+  pack() {
+    return this.kind === 'lion' || this.kind === 'hyena';
+  }
 }
 
 export function createAnimals(scene) {
-  const herds = HERDS.map(h => new Herd(h, scene)), all = herds.flatMap(h => h.list);
+  const herds = HERDS.map((h) => new Herd(h, scene)),
+    all = herds.flatMap((h) => h.list);
+  const predators = all.filter((a) => ['lion', 'hyena', 'leopard'].includes(a.kind));
+  const prey = herds.filter((h) => SPECIES[h.kind].fear);
+  let watch = 0;
   return {
-    herds, all,
-    update(dt, g) { for (const a of all) a.update(dt, g); },
-    reset() { for (const a of all) a.place(); },
+    herds,
+    all,
+    update(dt, g) {
+      for (const a of all) a.update(dt, g);
+      if (!g.over && (watch -= dt) <= 0) {
+        watch = 0.75;
+        for (const cat of predators) {
+          if (cat.dead || !cat.root.visible) continue;
+          for (const h of prey) {
+            const scout = h.list.find(
+              (a) => !a.dead && a.state === 'idle' && a.p.distanceToSquared(cat.p) < 18 * 18,
+            );
+            if (scout) h.flee(3, cat.p);
+          }
+        }
+      }
+    },
+    reset() {
+      for (const a of all) a.place();
+    },
     /** Gunfire scares prey and angers whatever was wounded. */
     noise(p, target, g) {
       for (const h of herds) {
-        const near = h.list.some(a => !a.dead && Math.hypot(a.p.x - p.x, a.p.z - p.z) < 95), hitHere = target?.herd === h;
+        const near = h.list.some((a) => !a.dead && Math.hypot(a.p.x - p.x, a.p.z - p.z) < 95),
+          hitHere = target?.herd === h;
         if (!near && !hitHere) continue;
         if (SPECIES[h.kind].fear) h.flee(9);
-        else if (hitHere) { if (!target.dead) target.provoke(); const close = Math.hypot(target.p.x - p.x, target.p.z - p.z) < 80; if (close || !target.dead) h.attack(g, target); }
+        else if (hitHere) {
+          if (!target.dead) target.provoke();
+          const close = Math.hypot(target.p.x - p.x, target.p.z - p.z) < 80;
+          if (close || !target.dead) h.attack(g, target);
+        }
       }
-    }
+    },
   };
 }
