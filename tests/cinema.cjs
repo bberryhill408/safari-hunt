@@ -32,7 +32,12 @@ async function run(engine) {
       await page.waitForFunction(() => wildlife.paused);
       await click('#watchFilm');
       assert.ok(await page.isHidden('#go'));
-      await page.waitForFunction(() => !wildlife.paused);
+      await page.waitForFunction(() => !wildlife.paused && !wildlife.muted && !wildlife.seeking);
+      assert.ok(await page.evaluate(() => wildlife.currentTime < 3), 'expanded film starts at the opening');
+      await click('#filmSound');
+      assert.ok(await page.evaluate(() => wildlife.muted && !wildlife.paused));
+      await click('#filmSound');
+      assert.ok(await page.evaluate(() => !wildlife.muted));
       await page.evaluate(() => {
         wildlife.currentTime = 59.5;
       });
@@ -44,8 +49,15 @@ async function run(engine) {
           'contain',
         );
       }
+      assert.ok(await page.evaluate(() => !wildlife.muted), 'audio should survive looping');
       await click('#watchFilm');
       assert.ok(await page.isVisible('#go'));
+      await click('#filmSound');
+      await click('#watchFilm');
+      assert.ok(await page.evaluate(() => wildlife.muted), 'expanding respects manual mute');
+      await click('#watchFilm');
+      await click('#filmSound');
+      assert.ok(await page.evaluate(() => !wildlife.muted));
       await page.evaluate(() => {
         document.body.className = 'play';
       });
@@ -57,14 +69,15 @@ async function run(engine) {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.reload({ waitUntil: 'domcontentloaded' });
       assert.equal(await page.evaluate(() => wildlife.getAttribute('src')), null);
-      await click('#filmToggle');
-      await page.waitForFunction(() => wildlife.currentTime > 0);
+      await click('#filmSound');
+      await page.waitForFunction(() => wildlife.currentTime > 0 && !wildlife.muted);
       assert.deepEqual(errors, []);
       // A blocked media file must leave a readable static title screen.
       await page.route('**/film/reserve.mp4', (route) => route.abort());
       await page.reload({ waitUntil: 'domcontentloaded' });
       await click('#filmToggle');
       await page.waitForSelector('#watchFilm', { state: 'hidden' });
+      assert.ok(await page.isHidden('#filmSound'));
       assert.ok(await page.isVisible('#go'));
       console.log(name, 'film passed');
     } catch (e) {

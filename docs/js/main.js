@@ -1168,7 +1168,7 @@ function frame(now) {
 addEventListener('resize', resize);
 window.visualViewport?.addEventListener('resize', resize);
 addEventListener('pointerdown', () => {
-  if (mode !== 'pause') unlock();
+  if (mode === 'play') unlock();
 });
 addEventListener('pagehide', () => {
   pause();

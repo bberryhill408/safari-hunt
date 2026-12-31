@@ -442,9 +442,9 @@ body:not(.menu) #cinema { visibility: hidden; opacity: 0; transition: opacity .3
   #cinema, body:not(.menu) #cinema { transition: none }
 }
 #filmToggle { width: 44px; padding: 0 }
-#filmToggle, #watchFilm { backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px) }
+#filmToggle, #watchFilm, #filmSound { backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px) }
 #menu.watching { background: transparent; cursor: pointer }
-#menu.watching :is(#launch, .menuFooter, .mute, .openSettings) { display: none }
+#menu.watching :is(#launch, .menuFooter, .openSettings) { display: none }
 #menu.watching .topActions { opacity: 0; transition: opacity 350ms ease }
 #menu.watching.awake .topActions, #menu.watching .topActions:has(:focus-visible) { opacity: 1 }
 body:has(#menu.watching) #cinema video { object-fit: contain; background: #080a0a }
@@ -464,4 +464,10 @@ body:has(#menu.watching) #cinema video { object-fit: contain; background: #080a0
   body:has(#menu.watching) #cinema video { height: 100%; mask-image: none; -webkit-mask-image: none }
   #cinema::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 48%, #0a100e 70%); pointer-events: none }
   body:has(#menu.watching) #cinema::after { display: none }
+}
+
+#filmSound { min-width: 109px }
+@media (max-width: 950px), (max-height: 490px) {
+  #filmSound { min-width: 44px; padding: 0 }
+  #filmSound span { display: none }
 }

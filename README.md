@@ -4,7 +4,9 @@ Drive the tracks of the Mara Reserve, photograph 17 species or head out on a hun
 
 ![The title screen with a close-up of a lion](review/title.jpg)
 
-**A Day in the Bush** plays behind the menu while the reserve loads. Choose **View film** (the expand icon on smaller screens) to watch without the menu. Tap the picture or press Escape to return. You can start playing as soon as the game is ready. The loop is silent. Reduced motion and supported data-saving preferences start on the poster. Press Play to opt in.
+**A Day in the Bush** plays behind the menu while the reserve loads. The menu starts muted. Tap **Unmute** (the speaker on phones) to hear the soundtrack at the current point, or choose **View film** (the expand icon) to watch from the beginning with sound. An explicit mute is remembered when you expand. Tap the picture or press Escape to return.
+
+The film pairs an original orchestral score with [wildlife recordings and sound effects](docs/credits.html#soundtrack). Film audio stops when you start playing. Game volume is separate. Reduced motion and supported data-saving preferences start on the poster. Press Play to opt in.
 
 ## Play locally
 

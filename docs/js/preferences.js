@@ -19,7 +19,7 @@ const config = [
   ['size', 'Touch button size', 1, 0.9, 1.2, 0.05],
   ['opacity', 'Touch opacity', 0.9, 0.4, 1, 0.05],
   ['Audio'],
-  ['volume', 'Master volume', 0.8, 0, 1, 0.05],
+  ['volume', 'Game volume', 0.8, 0, 1, 0.05],
   ['effects', 'Effects', 1, 0, 1, 0.05],
   ['ambience', 'Ambience', 0.7, 0, 1, 0.05],
 ];

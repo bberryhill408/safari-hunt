@@ -8,7 +8,19 @@
 | --- | --- |
 | ![Giraffe framed on the right of the menu](film-landscape.jpg) | <img alt="Giraffe above the portrait menu" src="film-portrait.jpg" width="146"> |
 
-The [credits](../docs/credits.html) list the filmmakers, timecodes and links to the source clips. The [Pexels License](https://www.pexels.com/license/) covers the source material. The game ships an edited, color-graded film and a matching poster. Both are served locally. There is no audio track or third-party streaming dependency.
+The [credits](../docs/credits.html) list the filmmakers, timecodes and links to the source clips. The [Pexels License](https://www.pexels.com/license/) covers the source material. The game ships an edited, color-graded film and a matching poster. Both are served locally. The MP4 includes the stereo soundtrack so seeking, pausing and looping keep music and wildlife calls synchronized.
+
+### Soundtrack
+
+The opening uses an original instrumental score created with OpenAI Sound, mixed with 14 recordings and effects. [Sound credits](../docs/credits.html#soundtrack) include the authors, source links, licenses and edits. The film uses a 48 kHz AAC track. Music and ambience share the same 60-second clock as the picture.
+
+| Point in film | Listen for |
+| --- | --- |
+| 0:00 | A low lion call gives way to Kruger birdsong as the sun rises. |
+| 0:20 | Hand percussion and hoofbeats build into the zebra herd. |
+| 0:34 | The strings recede at the river. Splashes lead into hippo calls and the leopard crossing. |
+| 0:48 | Elephant rumbles and a trumpet precede the final orchestral swell. |
+| 0:58 | The night ambience continues through the loop into the lion portrait. |
 
 ### Cinematography references
 
@@ -18,9 +30,9 @@ The [credits](../docs/credits.html) list the filmmakers, timecodes and links to 
 
 ### Playback checks
 
-The H.264 file is 1280 × 720 at 24 fps. Its index precedes the media data for progressive playback. On phones the crop changes with the shot. The expanded view shows the entire frame. The game stops the film when an expedition begins and skips rendering the hidden 3D scene while the menu is open. Automated tests cover muted inline playback, pause, looping, expanded view, returning to the menu, reduced motion and a failed video request in Chromium and WebKit.
+The H.264 file is 1280 × 720 at 24 fps. Its index precedes the media data for progressive playback. On phones the crop changes with the shot. The expanded view shows the entire frame. The game stops the film when an expedition begins and skips rendering the hidden 3D scene while the menu is open. Automated tests cover muted inline playback, sound activation, explicit mute, pause, looping, expanded view, returning to the menu, reduced motion and a failed video request in Chromium and WebKit.
 
-On an iPhone, check both orientations with Low Power Mode on and off. If Safari blocks autoplay, the Play button should start the film. Try starting a drive before the film has finished downloading.
+On an iPhone, check both orientations with Low Power Mode on and off. If Safari blocks autoplay, the Play button should start the film. Tap **View film** to restart with sound. Tap the speaker to mute, return to the menu, then expand again to confirm it stays muted. Unmute and start a drive. Check that engine noise replaces the film and that the film resumes on exit.
 
 ## Start with the truck
 

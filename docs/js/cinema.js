@@ -5,16 +5,24 @@
   const film = byId('wildlife'),
     menu = byId('menu'),
     toggle = byId('filmToggle'),
+    speaker = byId('filmSound'),
     watch = byId('watchFilm');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const saveData = navigator.connection?.saveData;
   const atMenu = () => document.body.classList.contains('menu');
   let wanted = !reduced.matches && !saveData,
+    // Inline autoplay starts silent. Only an explicit play or sound gesture
+    // opts in, and a subsequent mute takes priority over expanding the film.
+    sound = null,
     watching = false,
     timer,
     failed = false;
   const icon = toggle.querySelector('use');
   function reflect() {
+    const action = film.muted ? 'Unmute' : 'Mute';
+    speaker.querySelector('use').setAttribute('href', film.muted ? '#i-muted' : '#i-volume');
+    speaker.querySelector('span').textContent = action;
+    speaker.setAttribute('aria-label', action + ' film');
     icon.setAttribute('href', film.paused ? '#i-play' : '#i-pause');
     toggle.setAttribute('aria-label', film.paused ? 'Play film' : 'Pause film');
   }
@@ -66,13 +74,29 @@
       return;
     }
     if (!film.hasAttribute('src')) {
-      film.muted = true;
       film.src = new URL('film/reserve.mp4', document.baseURI).href;
     }
-    film.play()?.catch(reflect);
+    film.muted = sound !== true;
+    reflect();
+    film.play()?.catch((error) => {
+      // Safari can require a fresh gesture when an audible page returns.
+      if (error.name === 'NotAllowedError' && sound && wanted && atMenu() && !document.hidden) {
+        sound = null;
+        sync();
+      } else reflect();
+    });
   }
+  speaker.onclick = () => {
+    sound = film.muted;
+    if (sound) wanted = true;
+    film.muted = !sound;
+    reflect();
+    sync();
+    reveal();
+  };
   toggle.onclick = () => {
     wanted = film.paused;
+    if (wanted) sound ??= true;
     sync();
     reveal();
   };
@@ -89,6 +113,8 @@
     watch.querySelector('use').setAttribute('href', on ? '#i-close' : '#i-expand');
     if (on) {
       wanted = true;
+      sound ??= true;
+      if (film.readyState >= 1) film.currentTime = 0;
       sync();
       reveal();
     } else clearTimeout(timer);
@@ -109,11 +135,11 @@
     }
     reveal();
   });
-  film.onplay = film.onpause = reflect;
+  film.onvolumechange = film.onplay = film.onpause = reflect;
   film.onerror = () => {
     failed = true;
     expand(false);
-    film.hidden = watch.hidden = toggle.hidden = true;
+    film.hidden = watch.hidden = toggle.hidden = speaker.hidden = true;
   };
   reduced.addEventListener?.('change', () => {
     wanted = !reduced.matches && !saveData;
