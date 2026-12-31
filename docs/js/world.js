@@ -1,5 +1,5 @@
 import { addLandmarks } from './landmarks.js';
-import { grassAtlas } from './savanna.js';
+import { grassAtlas, bladeGeometry, groundLayer } from './savanna.js';
 import * as THREE from '../lib/three.module.min.js';
 import { Geo, rnd, rr, seedGeometry } from './geo.js';
 import {
@@ -16,10 +16,29 @@ import {
 } from './materials.js';
 import { models, bytes, unpack } from './assets.js';
 
+// The reduced acacia mesh has a few broad faces spanning the fork
+// between fine twigs. Drop just those faces from the branch group, keeping
+// the offsets of the trunk and the alpha-cut canopy intact.
+function cleanTwigs(geometry) {
+  const group = geometry.groups.find((g) => g.materialIndex === 0);
+  if (!group) return;
+  const index = geometry.index.array,
+    position = geometry.attributes.position;
+  const tri = new THREE.Triangle();
+  let write = group.start;
+  for (let i = group.start; i < group.start + group.count; i += 3) {
+    tri.setFromAttributeAndIndices(position, index[i], index[i + 1], index[i + 2]);
+    if (tri.getArea() > 0.014) continue;
+    index.copyWithin(write, i, i + 3);
+    write += 3;
+  }
+  group.count = write - group.start;
+}
 export const loadFlora = () =>
   Promise.all(
     ['acacia', 'olive', 'rock'].map(async (n) => {
       models[n] = unpack(await bytes(n + '.bin'));
+      if (n === 'acacia') cleanTwigs(models[n].geos.near);
     }),
   );
 
@@ -240,10 +259,12 @@ function updateBatches(p, far, quality) {
     const d = Math.hypot(b.center.x - p.x, b.center.z - p.z);
     const nearest = d - b.radius;
     b.m.visible = nearest < (b.terrain ? far + 20 : Math.min(far, b.view * horizon));
+    b.m.userData.skipReflection = nearest > 55;
     if (b.terrain || !b.m.visible) continue;
     b.m.castShadow = b.cast && nearest < 55;
     if (b.far) {
-      const near = d < lod + (b.m.geometry === b.near ? 6 : 0);
+      // Large batches can straddle the player even with a distant centre.
+      const near = d < lod + Math.min(10, b.radius * 0.26) + (b.m.geometry === b.near ? 6 : 0);
       b.m.geometry = near ? b.near : b.far;
       b.m.receiveShadow = near && quality !== 'low';
     }
@@ -416,7 +437,7 @@ function scatter(scene) {
   const bark = surface('bark'),
     rockM = surface('rock'),
     limb = (g, pts, col, sides = 8) => g.loft(pts, col, { sides, smooth: 3 });
-  const leaf = foliage(tex.leaves, { sway: 0.006, glow: 0.22, canopy: true }),
+  const leaf = foliage(tex.leaves, { sway: 0.006, glow: 0.22, thin: 0.51, canopy: true }),
     shrub = foliage(tex.bush, { sway: 0.012, glow: 0.2 }),
     frond = foliage(tex.fern, { sway: 0.03, glow: 0.15, fade: 120 });
   const tree = (n) => {
@@ -428,6 +449,7 @@ function scatter(scene) {
     olive = tree('olive');
   const scattered = spots(190, (x, z) => noise(x * 0.02 + 5, z * 0.02) > 0.42, [1.05, 2.1], 0.2, 2.2);
   for (const [x, z, s] of [
+    [-1, 15, 1.85],
     [10, 21, 1.9],
     [-23, 16, 1.8],
     [-5, 39, 1.17],
@@ -609,7 +631,53 @@ function scatter(scene) {
       v: 0,
     });
   }
-  instanced(scene, [[[tuft('#93a34e', 1), reedM]]], reeds, { cast: false, tint: 0.25 });
+  // Reed beds and small bushes follow the bends, with open sand between
+  // colonies. The hash here is independent of the scenery and animal seeds.
+  const scrub = [];
+  for (const sign of [-1, 1]) {
+    for (let z = -365; z < 365; z += 0.64) {
+      const start = riverX(z),
+        stretch = Math.hypot(1, riverSlope(z));
+      const margin = noise(z * 0.16, sign * 3.7);
+      if (margin < 0.39) continue;
+      for (let i = 0; i < 5; i++) {
+        const h = hash(z + sign, i);
+        const d = 9.82 + h * 1.96 + 0.52 * i;
+        const x = start + sign * d * stretch;
+        const b = z + 0.92 * hash(i, z);
+        if (ground(x, b) < WATER - 0.25 || roadDistance(x, b) < 4.3) continue;
+        const scale = 0.6 + margin * 1.28;
+        reeds.push({ x, z: b, s: scale, h: 0.5 + h * 0.83, a: 6.28 * hash(z, i), v: 0 });
+      }
+      if (margin > 0.67) {
+        const x = start + sign * (13 + hash(z, sign) * 5.9) * stretch;
+        if (roadDistance(x, z) > 4.5)
+          scrub.push({
+            x,
+            z,
+            s: 1 + hash(sign, z),
+            h: 0.34 + hash(z, 3) * 0.38,
+            a: hash(z, sign) * 6.28,
+            v: 0,
+          });
+      }
+    }
+  }
+  instanced(scene, [[[tuft('#a2aa69', 1), reedM]]], reeds, { cast: false, tint: 0.25, view: 110 });
+  // Pockets of low scrub mark the feet of acacias and break up the open slopes.
+  for (const tree of scattered) {
+    const count = 2 + Math.floor(6 * hash(tree.x, tree.z));
+    for (let i = 0; i < count; i++) {
+      const t = hash(tree.x + i, tree.z) * 6.28;
+      const radius = 1 + 3.7 * hash(tree.z + i, tree.x);
+      const x = tree.x + Math.cos(t) * radius,
+        z = tree.z + Math.sin(t) * radius;
+      if (roadDistance(x, z) < 4 || Math.hypot(x, z) < 11) continue;
+      const s = 0.85 + hash(x, z) * 0.88;
+      scrub.push({ x, z, a: 6.28 * hash(z, x), s, h: 0.42 + hash(t, s) * 0.32, v: 0 });
+    }
+  }
+  instanced(scene, bush, scrub, { cast: false, tint: 0.26, view: 190 });
 }
 /** Upright crossed cards. `tile` gives each card's [u, v, width, height] in its sheet; `base` darkens the root. */
 function cards(n, w, h, tile, color, base, offset = 0) {
@@ -642,12 +710,14 @@ function cards(n, w, h, tile, color, base, offset = 0) {
 }
 const tuft = (color, w) => cards(3, w, w * 0.8, (i) => [i / 4, 0, 0.25, 1], color, 0.62);
 // Fill the middle distance with wider banks of grass behind the individual tufts.
-// Both rings together use two draws and roughly the original instance budget.
+// All three layers plus loose gravel take four draws.
 function buildGrass(scene) {
   const atlas = grassAtlas(tex.grass),
-    near = grassRing(scene, atlas, 70, 1.07, 34, false),
-    far = grassRing(scene, atlas, 52, 4, 98, true);
+    detail = closeCover(scene),
+    near = grassRing(scene, atlas, 76, 0.96, 34, false),
+    far = grassRing(scene, atlas, 64, 3.6, 108, true);
   return (q, quality) => {
+    detail(q, quality);
     near(q, quality);
     far(q, quality);
   };
@@ -655,87 +725,128 @@ function buildGrass(scene) {
 
 /** Grass follows the player on a wrapping grid, so only newly exposed cells are rebuilt. */
 function grassRing(scene, atlas, S, STEP, R, far) {
-  const span = far ? 6.7 : 2.05;
-  const m = new THREE.InstancedMesh(
-    cards(2, span, 1, (i) => [i / 4, 0, 0.25, 1], '#ffffff', 0.37, far ? 0.55 : 0.49),
-    foliage(atlas, { sway: 0.082, fade: R, glow: 0.16, grass: true, far }),
-    S * S,
-  );
-  m.frustumCulled = false;
-  m.receiveShadow = !far;
-  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  scene.add(m);
-  const o = new THREE.Object3D(),
-    c = new THREE.Color(),
-    camp = colliders.filter((c) => c.r >= 2 && Math.hypot(c.x, c.z) < 20),
-    tip = C('#e0b562'),
-    lush = C('#879242'),
-    seen = new Int32Array(S * S * 2).fill(1e9);
-  let lx = 1e9,
-    lz = 1e9;
-  return (q, quality) => {
-    // The wrapping coordinates and phase stay fixed across quality changes.
-    // Reduce the number of crossed cards per clump on constrained devices.
-    m.geometry.setDrawRange(0, quality === 'low' ? 6 : 12);
-    if (Math.hypot(q.x - lx, q.z - lz) < (far ? 4 : 2.5)) return;
-    lx = q.x;
-    lz = q.z;
-    const ci = Math.round(q.x / STEP),
-      cj = Math.round(q.z / STEP);
-    for (let i = -S / 2; i < S / 2; i++)
-      for (let j = -S / 2; j < S / 2; j++) {
-        const a = ci + i,
-          b = cj + j,
-          k = (((a % S) + S) % S) * S + (((b % S) + S) % S);
-        if (seen[k * 2] === a && seen[k * 2 + 1] === b) continue;
-        seen[k * 2] = a;
-        seen[k * 2 + 1] = b;
-        const h1 = hash(a, b),
-          h2 = hash(b + 50, a),
-          x = (a + h1) * STEP,
-          z = (b + h2) * STEP,
-          w = cover(x, z),
-          bank = riverDist(x, z),
-          pad = far ? 1.35 : 0,
-          edge = Math.min(roadDistance(x, z) - 2.32, bank - 12.55, Math.hypot(x, z) - 12) - pad,
-          patch = noise(x * 0.16, z * 0.16 + 7),
-          growth = smooth(0.03, 0.71, patch + 0.22 * h2) * smooth(-0.15, 1.45, edge + h1 * 0.45),
-          height = growth * (0.53 + h1 * 0.37 + 0.46 * noise(x * 0.069, z * 0.069)),
-          // Sparse, short tussocks should be narrow, too. Flattening just the
-          // height exposes the shape of the crossed planes along the tracks.
-          width = (1.02 + h2 * 0.31) * Math.min(1, height * 1.22);
-        if (
-          height < (far ? 0.33 : 0.13) ||
-          (w > 0.1 && onTrail(x, z)) ||
-          (x * x + z * z < 625 && camp.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 1.6 + pad))
-        ) {
-          // Collapse hidden cards without a singular transform in the normal shader.
-          o.matrix.makeScale(0.00001, 0.00001, 0.00001).setPosition(x, -100, z);
-          m.setMatrixAt(k, o.matrix);
-          continue;
-        }
-        o.position.set(x, ground(x, z) - (far ? 0.075 : 0.016), z);
-        o.rotation.y = hash(a + 112, b - 38) * Math.PI;
-        o.scale.set(width, height, width);
-        o.updateMatrix();
-        // Fit both roots to the local slope while keeping the stems upright.
-        // Do this just once, when a cell wraps into view.
-        const e = o.matrix.elements;
-        for (let axis = 0; axis <= 8; axis += 8) {
-          const dx = e[axis] * 0.5 * span,
-            dz = e[axis + 2] * 0.5 * span;
-          e[axis + 1] = (ground(x + dx, z + dz) - ground(x - dx, z - dz)) / span;
-        }
-        m.setMatrixAt(k, o.matrix);
-        const verdant = Math.max(
-          w,
-          (1 - smooth(14, 32, bank)) * 0.73,
-          smooth(0.28, 0.81, noise(x * 0.054, z * 0.054 + 7)) * 0.82,
-        );
-        groundColor(x, z, c).lerp(tip, 0.56).lerp(lush, verdant);
-        m.setColorAt(k, c.multiplyScalar(0.86 + 0.54 * h2 + 0.22 * patch));
+  const span = far ? 8.2 : 2.62;
+  const camp = colliders.filter((c) => c.r >= 2 && Math.hypot(c.x, c.z) < 20),
+    tip = C('#d6b572'),
+    lush = C('#809353');
+  const layer = groundLayer(
+    scene,
+    cards(2, span, 1, (i) => [i / 4, 0, 0.25, 1], '#ffffff', 0.66, far ? 0.36 : 0.45),
+    foliage(atlas, { sway: far ? 0.004 : 0.044, fade: R, glow: 0.12, grass: true, far }),
+    S,
+    STEP,
+    far ? 4 : 2,
+    (a, b, o, c) => {
+      const h1 = hash(a, b),
+        h2 = hash(b + 50, a),
+        x = (a + h1) * STEP,
+        z = (b + h2) * STEP,
+        w = cover(x, z),
+        bank = riverDist(x, z),
+        pad = far ? 2.6 : 0,
+        edge = Math.min(roadDistance(x, z) - 2.27, bank - 12.6, Math.hypot(x, z) - 10.8) - pad,
+        patch = noise(x * 0.071, z * 0.071 + 7),
+        growth =
+          (0.7 + 0.41 * smooth(0.17, 0.68, patch + 0.23 * (noise(x * 0.34, z * 0.34) - 0.4))) *
+          smooth(-0.16, 0.96, edge + (h1 - 0.5) * 0.91),
+        height = growth * (0.62 + h1 * 0.42 + 0.37 * noise(x * 0.069, z * 0.069)),
+        width = (0.94 + h2 * 0.24) * Math.min(1, height * 1.56, far ? 0.54 + 0.48 * smooth(14, 25, bank) : 1);
+      if (
+        height < (far ? 0.42 : 0.36) ||
+        (w > 0.1 && onTrail(x, z)) ||
+        (x * x + z * z < 625 && camp.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 1.05 + pad))
+      )
+        return false;
+      o.position.set(x, ground(x, z) - (far ? 0.075 : 0.016), z);
+      o.rotation.y = hash(a + 112, b - 38) * Math.PI;
+      o.scale.set(width, height, width);
+      o.updateMatrix();
+      // Fit both roots to the local slope while keeping the stems upright.
+      // Do this just once, when a cell wraps into view.
+      const e = o.matrix.elements;
+      for (let axis = 0; axis <= 8; axis += 8) {
+        const dx = e[axis] * 0.5 * span,
+          dz = e[axis + 2] * 0.5 * span;
+        e[axis + 1] = (ground(x + dx, z + dz) - ground(x - dx, z - dz)) / span;
       }
-    m.instanceMatrix.needsUpdate = true;
-    m.instanceColor.needsUpdate = true;
+
+      const verdant = Math.max(
+        w,
+        (1 - smooth(14, 32, bank)) * 0.73,
+        smooth(0.27, 0.82, noise(x * 0.046, z * 0.046 + 7)) * 0.86,
+      );
+      groundColor(x, z, c).lerp(tip, 0.75).lerp(lush, verdant);
+      c.multiplyScalar(0.94 + 0.54 * h2 + 0.29 * patch);
+      return true;
+    },
+  );
+  layer.mesh.receiveShadow = !far;
+  return (q, quality) => {
+    layer.mesh.geometry.setDrawRange(0, far && quality === 'low' ? 6 : 12);
+    layer.update(q);
+  };
+}
+
+// In the first few metres, individual leaves and stones break up the path
+// edges. Short grass grows in the centre strip, away from the wheel tracks.
+function closeCover(scene) {
+  const blades = groundLayer(
+    scene,
+    bladeGeometry(),
+    foliage(null, { sway: 0.17, fade: 10, glow: 0.12, thin: 0.21 }),
+    38,
+    0.58,
+    1.1,
+    (a, b, o, c) => {
+      const seed = hash(a, b + 61),
+        x = (a + seed) * 0.58,
+        z = (b + hash(b - 13, a)) * 0.58;
+      const road = roadDistance(x, z),
+        bank = riverDist(x, z),
+        patch = noise(x * 0.29, z * 0.29);
+      const verge = smooth(1.38, 3.75, road + patch * 0.91);
+      const strip = (1 - smooth(0.1, 0.64, road)) * smooth(0.47, 0.79, patch) * 0.24;
+      const height =
+        (verge + strip) *
+        (0.26 + 0.66 * seed) *
+        smooth(9.95, 12.9, bank) *
+        smooth(8.9, 11.7, Math.hypot(x, z));
+      if (height < 0.065 || (cover(x, z) > 0.1 && onTrail(x, z))) return false;
+      o.position.set(x, ground(x, z), z);
+      o.rotation.y = hash(b + 14, a) * 6.28;
+      o.scale.set(0.58 + seed * 0.7, height, 0.58 + seed * 0.7);
+      o.updateMatrix();
+      groundColor(x, z, c)
+        .lerp(pale, 0.52)
+        .lerp(green, Math.max(1 - smooth(13, 20, bank), patch * 0.58));
+      c.multiplyScalar(0.57 + hash(a + 37, b) * 0.82);
+      return true;
+    },
+  );
+  const stones = groundLayer(
+    scene,
+    new THREE.OctahedronGeometry(1, 0),
+    new THREE.MeshLambertMaterial({ color: '#96816c' }),
+    20,
+    1.28,
+    1.2,
+    (a, b, o, c) => {
+      const size = hash(a + 93, b + 42),
+        x = (a + hash(a, b - 45)) * 1.28,
+        z = (b + hash(b + 28, a)) * 1.28;
+      if (size < 0.47 || riverDist(x, z) < 9.6) return false;
+      const scale = (0.024 + 0.066 * Math.pow(hash(b + 47, a), 3)) * (1 + rockiness(x, z));
+      o.position.set(x, ground(x, z) - scale * 0.15, z);
+      o.rotation.set(size * 0.31, hash(b, a + 80) * 6.28, 0);
+      o.scale.set(scale * 1.24, scale * 0.69, scale * 0.93);
+      o.updateMatrix();
+      c.setScalar(0.34 + 0.89 * hash(a, b));
+      return true;
+    },
+  );
+  return (q, quality) => {
+    blades.mesh.geometry.setDrawRange(0, quality === 'low' ? 36 : 81);
+    blades.update(q);
+    stones.update(q);
   };
 }

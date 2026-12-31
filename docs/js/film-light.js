@@ -104,9 +104,43 @@ void main(){
   gl_FragColor.rgb+=(noise-.5)*.013;
 }`;
 
+// Direct-to-screen path for phones and Safari. Three includes this hook only
+// when tone mapping to the canvas, so mirror and environment maps stay linear.
+// Keep the same lifted shadows and warm highlights without an HDR framebuffer.
+function installDirectGrade() {
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+    'vec3 CustomToneMapping( vec3 color ) { return color; }',
+    `vec3 CustomToneMapping(vec3 color) {
+        color=max(color,vec3(0.));
+        color+=vec3(.009,.012,.015)/(1.+4.*color);
+        vec3 film=ACESFilmicToneMapping(color);
+        float luma=dot(film,vec3(.22,.69,.09));
+        return mix(film,vec3(luma),.060);
+      }`,
+  );
+  THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
+    'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );',
+    `float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+     #ifdef TONE_MAPPING
+       float vapour=1.-exp(-.011*max(0.,vFogDepth-2.));
+       fogFactor=mix(fogFactor,1.,vapour*.27);
+       // Forward scattering in sunlit dust. Use the actual light direction
+       // and intensity so the veil falls away at night and under rain clouds.
+       #if (defined(STANDARD) || defined(LAMBERT)) && NUM_DIR_LIGHTS > 0
+         float toward=clamp(dot(-normalize(vViewPosition),directionalLights[0].direction),0.,1.);
+         vec3 sunlight=directionalLights[0].color;
+         float dust=1.-exp(-.069*max(0.,vFogDepth-3.));
+         float forwardLight=(.018*pow(toward,12.)+.122*pow(toward,110.))*dust;
+         gl_FragColor.rgb+=(1.-gl_FragColor.rgb)*sunlight*forwardLight;
+       #endif
+     #endif`,
+  );
+}
+
 export function createFilmLight(renderer, scene, camera) {
   // Safari can report half-float support yet produce black holes in alpha-cut
   // tree canopies. Use direct ACES rendering there, even with High reflections.
+  installDirectGrade();
   const webkit = navigator.vendor === 'Apple Computer, Inc.' || /iPhone|iPad|iPod/.test(navigator.userAgent);
   const supported =
     !webkit &&
@@ -155,6 +189,7 @@ export function createFilmLight(renderer, scene, camera) {
       haze.dispose();
       buffer = haze = null;
     }
+    renderer.toneMapping = off ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping;
     if (off) return;
     renderer.getDrawingBufferSize(size);
     const { x: w, y: h } = size;

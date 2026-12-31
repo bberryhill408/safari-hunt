@@ -134,7 +134,8 @@ export function createRiver(skyShader, uniforms, viewer, sand) {
 }
 
 // Reproject the last low-resolution reflection between captures. Avoid a
-// second scene traversal on phones using Auto, and away from the river.
+// capture away from the river. On phones reflect the near bank and wildlife
+// at a lower resolution, leaving out grass strips and distant trees.
 const captures = new WeakMap();
 function captureFor(scene) {
   const water = scene.children.find((object) => object.material?.name === 'Reserve river');
@@ -151,6 +152,7 @@ function captureFor(scene) {
     forward: new THREE.Vector3(),
     background: new THREE.Color(),
     stamp: -Infinity,
+    omitted: [],
   };
   captures.set(scene, capture);
   water.material.addEventListener('dispose', () => {
@@ -169,18 +171,20 @@ export function reflectRiver(renderer, scene, camera, quality) {
   const ultra = quality === 'ultra';
   const p = camera.position;
   const distance = riverDist(p.x, p.z);
-  if ((!ultra && quality !== 'high') || distance >= 49 || p.y < WATER + 0.05 || !water.visible) {
+  const compact = quality === 'medium';
+  const limit = compact ? 29 : 49;
+  if (quality === 'low' || distance >= limit || p.y < WATER + 0.05 || !water.visible) {
     u.reflection.value = 0;
     c.stamp = -Infinity;
     return;
   }
-  u.reflection.value = 1 - THREE.MathUtils.smoothstep(distance, 34, 49);
+  u.reflection.value = 1 - THREE.MathUtils.smoothstep(distance, compact ? 20 : 34, limit);
   const now = performance.now();
-  const width = ultra ? 640 : 352;
-  if (c.target?.width === width && now - c.stamp < (ultra ? 33 : 66)) return;
+  const width = ultra ? 640 : compact ? 224 : 352;
+  if (c.target?.width === width && now - c.stamp < (ultra ? 33 : compact ? 125 : 66)) return;
   if (c.target?.width !== width) {
     c.target?.dispose();
-    c.target = new THREE.WebGLRenderTarget(width, ultra ? 384 : 208);
+    c.target = new THREE.WebGLRenderTarget(width, ultra ? 384 : compact ? 128 : 208);
     u.mirror.value = c.target.texture;
   }
   c.stamp = now;
@@ -222,11 +226,20 @@ export function reflectRiver(renderer, scene, camera, quality) {
   try {
     water.visible = false;
     if (sky) sky.visible = false;
+    if (compact) {
+      for (const item of scene.children) {
+        if (!item.visible || !item.userData.skipReflection) continue;
+        item.visible = false;
+        c.omitted.push(item);
+      }
+    }
     renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(c.target);
     renderer.setClearColor(0, 0);
     renderer.render(scene, mirror);
   } finally {
+    for (const item of c.omitted) item.visible = true;
+    c.omitted.length = 0;
     renderer.setRenderTarget(previous);
     renderer.setClearColor(c.background, alpha);
     renderer.shadowMap.autoUpdate = shadows;

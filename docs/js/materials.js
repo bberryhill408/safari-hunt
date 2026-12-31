@@ -81,6 +81,7 @@ export const tex = {};
 export async function loadScenery() {
   const list = {
     sky: ['kloofendal.jpg'],
+    hills: ['golden-gate.jpg'],
     soil: ['soil.jpg', 1],
     turf: ['turf.jpg', 1],
     litter: ['litter.jpg', 1],
@@ -102,9 +103,10 @@ export async function loadScenery() {
       tex[k] = await texture(f, { repeat: !!repeat, color: !data, aniso: repeat ? 8 : 2 });
     }),
   );
-  tex.sky.generateMipmaps = false;
-  tex.sky.minFilter = THREE.LinearFilter;
-  tex.sky.wrapS = THREE.RepeatWrapping;
+  // Avoid a high-LOD seam where atan wraps from +pi to -pi.
+  tex.sky.generateMipmaps = tex.hills.generateMipmaps = false;
+  tex.sky.minFilter = tex.hills.minFilter = THREE.LinearFilter;
+  tex.sky.wrapS = tex.hills.wrapS = THREE.RepeatWrapping;
 }
 
 const COMMON = `
@@ -244,6 +246,8 @@ export function groundMaterial() {
     Object.assign(s.uniforms, {
       uNoise: noiseMap,
       tRoad: { value: road },
+      uTime: time,
+      uSkyLight: weatherLight,
       tRock: { value: tex.rock },
       uWet: wetness,
       tSoil: { value: tex.soil },
@@ -262,7 +266,7 @@ export function groundMaterial() {
       .replace(
         '#include <common>',
         `#include <common>
-      varying vec4 vAux; varying vec3 vObj; uniform sampler2D uNoise,tRoad,tRock,tSoil,tTurf,tLit,tMud,tNor; vec3 gN; float gK, mudSheen; uniform float uWet;
+      varying vec4 vAux; varying vec3 vObj; uniform sampler2D uNoise,tRoad,tRock,tSoil,tTurf,tLit,tMud,tNor; vec3 gN; float gK, mudSheen; uniform float uWet, uTime; uniform vec4 uSkyLight;
       // Two rotated scales hide the repeat of each photo texture.
       vec3 tile2(sampler2D t, vec2 p, float m){ return mix(texture2D(t,p*.36).rgb,texture2D(t,mat2(.8,.6,-.6,.8)*p*.095+.37).rgb,m); }`,
       )
@@ -273,9 +277,12 @@ export function groundMaterial() {
         vec4 a=texture2D(uNoise,p*.021), b=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p*.11);
         vec3 soil=tile2(tSoil,p,m), turf=tile2(tTurf,p,m), lit=tile2(tLit,p,m), mud=texture2D(tMud,p*.3).rgb;
         float g=smoothstep(.3,.62,clamp(vAux.x+(a.r-.5)*1.5+(b.r-.5)*.9+(dot(turf,vec3(.33))-.12),0.,1.));
-        vec3 c=mix(soil*vec3(1.55,1.32,1.05),turf*vec3(1.48,1.39,1.05),g); c=mix(c,lit*vec3(.95,.92,.8),smoothstep(.25,.6,vAux.z+(b.r-.5)*.5)); c=mix(c,mud*vec3(.42,.36,.3),smoothstep(.3,.7,vAux.y+(b.r-.5)*.4));
+        vec3 c=mix(soil*vec3(1.87,1.91,1.56),turf*vec3(.91,.97,.76),g); c=mix(c,lit*vec3(.95,.92,.8),smoothstep(.25,.6,vAux.z+(b.r-.5)*.5)); c=mix(c,mud*vec3(.47,.45,.32),smoothstep(.3,.7,vAux.y+(b.r-.5)*.4));
+        // Sand alternates with damp silt and exposed roots along the bank.
+        float waterline=1.-smoothstep(-1.1,-.48,vObj.y+.25*(b.r-.5));
+        c*=1.-vec3(.58,.51,.42)*waterline;
         float roadDist=texture2D(tRoad,p/${SIZE.toFixed(1)}+.5).r*5.;
-        float side=roadDist+(a.r-.5)*.35+(b.r-.5)*.6;
+        float side=roadDist+(a.r-.5)*.92+(b.r-.5)*1.1;
         float width=1.-smoothstep(2.28,3.25,side);
         // Two parallel, slightly wandering tyre channels and a compacted crown.
         float lane=abs(roadDist-.92+(a.r-.5)*.27);
@@ -284,10 +291,10 @@ export function groundMaterial() {
         float stone=smoothstep(.24,.8,vAux.w+.28*(a.r-.5));
         vec3 gravel=tile2(tRock,p,m)*vec3(1.13,.96,.84);
         c=mix(c,gravel,stone*.81);
-        vec3 sand=soil*vec3(1.67,1.23,.89);
+        vec3 sand=soil*vec3(2.43,2.23,1.47);
         sand=mix(sand,gravel*1.4,stone*.72);
         sand=mix(sand,turf*vec3(1.32,1.05,.7),center*.42*smoothstep(.32,.66,a.r));
-        sand*=1.-.34*rut-.14*center;
+        sand*=1.-(.23+.23*a.a)*rut-.095*center;
         sand*=mix(.84,1.16,b.r);
         c=mix(c,sand,width*(1.-.52*vAux.y));
         vec3 tint=diffuseColor.rgb/max(dot(diffuseColor.rgb,vec3(.33)),.02);
@@ -297,8 +304,12 @@ export function groundMaterial() {
         // Shallow granular relief catches grazing sunlight on the road.
         vec2 crumb=texture2D(tNor,mat2(.6,.8,-.8,.6)*p*1.12).xy*2.-1.;
         gN.xy+=crumb*(.53+.32*width)*gK;
-        gK*=1.13+rut*.37;
-        mudSheen=max(wet,.58*vAux.y); }`,
+        gK*=.82+rut*.25;
+        #ifdef TONE_MAPPING
+          float cover=texture2D(uNoise,p*.0027+vec2(.0005,.00022)*uTime).r;
+          diffuseColor.rgb*=1.-vec3(.32,.27,.17)*smoothstep(.52,.79,cover)*uSkyLight.x*(1.-uSkyLight.z);
+        #endif
+        mudSheen=max(wet,max(.58*vAux.y,waterline)); }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -321,20 +332,19 @@ export function foliage(
     map: tex,
     vertexColors: true,
     side: THREE.DoubleSide,
-    alphaTest: grass ? 0.33 : 0.42,
+    alphaTest: grass ? 0.31 : 0.42,
+    alphaToCoverage: grass || canopy,
   });
   m.onBeforeCompile = (s) => {
     if (grass) {
-      // Preserve fine silhouettes as the atlas mips down. The channels are
-      // linear masks, so remove filtering over transparent black at the edges.
+      // Compensate for transparent texels in the smaller mip levels.
       s.fragmentShader = s.fragmentShader.replace(
         '#include <map_fragment>',
         `
-        vec4 blade = texture2D(map,vMapUv);
-        vec2 masks = min(blade.rg / max(.22,blade.a),vec2(1.));
-        diffuseColor.a *= blade.a*(1.+.45*smoothstep(6.,35.,vEye));
-        diffuseColor.rgb *= (.18+.67*masks.r)*mix(vec3(.62,.54,.43),vec3(.97,.95,.86),vMapUv.y);
-        diffuseColor.rgb += masks.g*vec3(.26,.27,.34);
+        vec4 blade=texture2D(map,vMapUv);
+        diffuseColor.a *= blade.a*(1.+.38*smoothstep(9.,45.,vEye));
+        float straw=dot(blade.rgb,vec3(.36,.51,.13))/max(.32,blade.a);
+        diffuseColor.rgb *= (.12+.79*min(1.,straw))*mix(vec3(.77,.71,.62),vec3(.98,.97,.91),vMapUv.y);
         if (fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584)))) > smoothstep(uC*.2,uC*.4,vEye)) discard;`,
       );
     }
@@ -369,14 +379,14 @@ export function foliage(
         grass
           ? `vMapUv.x=vMapUv.x*${far ? '2.' : '1.'}+.25*floor(4.*fract(dot(o.xz,vec2(.73,.569))));
              float transmission=max(0.,dot(normalize(o-cameraPosition),uSun));
-             vColor.rgb*=1.+vec3(.72,.58,.32)*sky.x*(1.-sky.z)*transmission*transmission*position.y;`
+             vColor.rgb*=1.+vec3(.39,.27,.12)*sky.x*(1.-sky.z)*transmission*transmission*position.y;`
           : ''
       }
       ${
         canopy
           ? `float crown=smoothstep(.7,4.9,position.y);
              float patchLight=sin(position.x*2.9+position.z*3.1+o.x)*sin(position.y*3.2+o.z);
-             vColor.rgb*=mix(vec3(.69,.76,.74),vec3(1.34,1.14,.9),crown)+.13*patchLight;`
+             vColor.rgb*=mix(vec3(.68,.79,.91),vec3(1.07,1.09,1.05),crown)+.13*patchLight;`
           : ''
       }
       #endif`,
@@ -407,7 +417,7 @@ export function foliage(
 // Weather uniforms are shared with the river so its reflected skyline,
 // solar disc and cloud movement always match the open sky.
 const SKY = `
-uniform sampler2D uNoise, uSky;
+uniform sampler2D uNoise, uSky, uHills;
 uniform float uT;
 uniform vec3 uSun;
 uniform vec4 sky;
@@ -417,22 +427,23 @@ vec3 skyColor(vec3 n) {
   vec2 dir=normalize(n.xz+vec2(.00001));
   float sunward=.5+.5*dot(dir,normalize(uSun.xz+vec2(.00001)));
 
-  // Sample the upper hemisphere of Kloofendal. Separate the cloud cover
-  // from the colour of the photographed sky so the light can change hour by hour.
+  // The skyline is a fixed strip of a 360-degree South African landscape.
+  // The moving cloud layer above it shares the same azimuth in the water.
+  float az=atan(n.x,-n.z)*.15915494;
   float lat=asin(y)*.6366198;
-  vec2 uv=vec2(.125+atan(n.x,-n.z)*.15915494+uT*.000135,lat*(1.08-.08*lat));
-  vec3 photo=texture2D(uSky,uv).rgb;
-  float white=photo.r/(photo.b+.025);
-  float mass=smoothstep(.44,.93,white)*smoothstep(.14,.37,photo.r);
-  float brightness=smoothstep(.16,.95,photo.r);
-  vec3 zenith=mix(vec3(.016,.123,.31),vec3(.054,.142,.28),amber);
-  vec3 horizon=mix(vec3(.68,.83,1.04),mix(vec3(.7,.49,.43),vec3(1.9,.74,.19),sunward),amber);
-  vec3 air=mix(horizon,zenith,1.-exp(-6.55*y));
-  vec3 base=mix(vec3(.22,.3,.39),vec3(.22,.18,.23),amber);
-  vec3 edge=mix(vec3(2.25,2.12,1.93),vec3(2.3,1.12,.49),amber);
-  vec3 vapour=mix(base,edge,brightness*brightness);
-  vapour+=pow(light,12.)*vec3(1.,.78,.55)*(.35+.85*brightness);
-  vec3 color=mix(air,vapour,mass*smoothstep(.012,.105,y));
+  vec3 high=texture2D(uSky,vec2(.84+az+uT*.000105,lat)).rgb;
+  vec3 low=texture2D(uHills,vec2(.84+az,(96.+lat*900.)/448.)).rgb;
+  vec3 photo=mix(low,high,smoothstep(.18,.37,lat));
+  float mass=smoothstep(.34,.84,photo.r/(photo.b+.02));
+  float brightness=smoothstep(.16,.9,photo.r);
+  vec3 blue=photo*vec3(.53,.93,1.13);
+  vec3 clouds=photo*vec3(1.36,1.31,1.22);
+  vec3 color=mix(blue,clouds,mass);
+  vec3 haze=mix(vec3(.53,.66,.79),vec3(.94,.63,.41),amber);
+  float dust=.49*exp(-y*14.)+.043;
+  color=mix(color,haze,dust);
+  color=mix(color,color*vec3(1.18,.79,.6)+vec3(.42,.125,.02)*sunward*exp(-y*4.),amber);
+  color+=pow(light,7.)*vec3(.19,.132,.096)*(1.-.65*cloud);
   // A second, lower cloud layer carries the storm front.
   vec2 flow=dir*(1.-y)*.14/(y+.12)+vec2(.0018,.0006)*uT;
   float rainCloud=texture2D(uNoise,flow).r;
@@ -446,35 +457,16 @@ vec3 skyColor(vec3 n) {
   }
   color=mix(midnight,color,daylight);
   vec3 radiance=mix(vec3(.4,.61,.99)*.14,mix(vec3(1.,.95,.8),vec3(1.,.55,.2),amber),daylight);
-  color+=radiance*(pow(light,10.)*.17+pow(light,85.)*.88+pow(light,680.)*2.3
+  color+=radiance*(pow(light,14.)*.095+pow(light,99.)*.78+pow(light,680.)*2.3
             +smoothstep(.99982,.99995,light)*16.)*(1.-cloud)*(1.-.72*mass);
 
-  // Lower overlapping ridges, with warm sunlit faces and cool recessed slopes.
-  // A broken, hazy treeline hides the edge of the playable terrain.
-  if(y<.16) {
-    vec4 folds=texture2D(uNoise,dir*1.19), spurs=texture2D(uNoise,dir*5.6);
-    vec4 detail=texture2D(uNoise,dir*vec2(13.,9.)+vec2(0.,y*1.3));
-    float farY=.01+folds.r*.067+spurs.r*.025+detail.a*.011;
-    float midY=.008+folds.a*.048+spurs.a*.016+detail.r*.009;
-    float nearY=.004+folds.r*.023+spurs.r*.016+detail.g*.007;
-    vec3 haze=mix(vec3(.065,.107,.177),mix(horizon,vec3(.55,.61,.65),cloud),daylight);
-    vec3 rock=mix(vec3(.015,.028,.065),mix(vec3(.075,.127,.175),vec3(.19,.116,.099),amber*sunward),daylight);
-    float slope=.05+folds.r*.06+detail.r*.047+detail.a*.055;
-    float glow=pow(light,12.)*.21*(1.-cloud);
-    vec3 farRock=mix(rock,haze,.32+slope+glow);
-    vec3 midRock=mix(rock,haze,.12+slope+glow*.8);
-    vec3 thicket=mix(rock,haze,slope*.71+.016*detail.r);
-    color=mix(color,farRock,1.-smoothstep(farY-.001,farY+.001,y));
-    color=mix(color,midRock,1.-smoothstep(midY-.0008,midY+.0008,y));
-    color=mix(color,thicket,1.-smoothstep(nearY-.0005,nearY+.0005,y));
-    color=mix(color,haze,(1.-smoothstep(0.,.07,y))*.46);
-  }
   return mix(color,mix(vec3(.08,.12,.19),vec3(.45,.5,.53),daylight),fog*.91);
 }
 `;
 const skyUniforms = () => ({
   uNoise: noiseMap,
   uSky: { value: tex.sky },
+  uHills: { value: tex.hills },
   uT: time,
   uSun: { value: SUN },
   sky: weatherLight,

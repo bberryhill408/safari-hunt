@@ -1,3 +1,4 @@
+import { autoQuality } from './quality.js';
 import { createFilmLight } from './film-light.js';
 import { reflectRiver } from './river.js';
 import { createDuo } from './duo.js';
@@ -431,7 +432,7 @@ function reset(saved = null) {
   setDriving(!!saved?.driving, true);
   cam.reset();
   if (game.driving) cam.recenter();
-  sky.reset(saved?.hour ?? 7.65);
+  sky.reset(saved?.hour ?? 7.85);
   trace.visible = false;
   for (const q of puffs) {
     q.t = 0;
@@ -1136,7 +1137,7 @@ function step(dt) {
 function draw() {
   world.update(game.focus, quality);
   contact();
-  const S = (84 / sun.shadow.mapSize.x) * 4;
+  const S = 84 / sun.shadow.mapSize.x;
   sun.target.position.set(
     Math.round(game.focus.x / S) * S,
     Math.round(game.focus.y),
@@ -1149,8 +1150,7 @@ function draw() {
   capturePhoto();
 }
 let desired = null,
-  slow = 0,
-  fast = 0,
+  adaptive,
   lost = false,
   fps = 0,
   samples = 0,
@@ -1168,16 +1168,16 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
-function preset(q) {
+function preset(q, scale) {
   quality = q;
   const [max, res, drawDistance] = {
-    low: [1, 512, 0.62],
-    medium: [1.4, 1024, 0.8],
+    low: [1, 768, 0.72],
+    medium: [1.75, 1280, 0.92],
     high: [1.75, 1536, 1],
     ultra: [2, 2048, 1],
   }[q];
   reach.value = drawDistance;
-  ratio = Math.min(max, devicePixelRatio || 1);
+  ratio = Math.min(scale ?? max, devicePixelRatio || 1);
   if (sun.shadow.mapSize.x !== res) {
     sun.shadow.mapSize.set(res, res);
     sun.shadow.map?.dispose();
@@ -1192,8 +1192,9 @@ function configure(s) {
   if (desired === s.quality) return;
   desired = s.quality;
   const mobile = navigator.maxTouchPoints > 0 || matchMedia('(pointer:coarse)').matches;
-  preset(desired === 'auto' ? (mobile ? 'medium' : 'high') : desired);
-  slow = fast = 0;
+  adaptive = desired === 'auto' ? autoQuality(mobile, devicePixelRatio || 1) : null;
+  if (adaptive) preset(...adaptive.start);
+  else preset(desired);
 }
 function metrics(raw, work) {
   elapsed += raw;
@@ -1215,21 +1216,9 @@ function metrics(raw, work) {
       renderer.info.memory.textures + ' textures',
     ].join('\n');
   }
-  if (desired === 'auto' && clock > 3) {
-    slow = fps < 40 ? slow + 1 : 0;
-    fast = fps >= 57 ? fast + 1 : 0;
-    if (slow >= 3) {
-      if (quality !== 'low') preset(quality === 'high' ? 'medium' : 'low');
-      else if (ratio > 0.76) {
-        ratio = 0.75;
-        resize();
-      }
-      slow = 0;
-    } else if (fast >= 15 && quality === 'low') {
-      if (ratio < 1) preset('low');
-      else preset('medium');
-      fast = 0;
-    }
+  if (adaptive && clock > 3) {
+    const change = adaptive.sample(fps);
+    if (change) preset(...change);
   }
   samples = elapsed = cpu = 0;
 }

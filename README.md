@@ -14,7 +14,7 @@ The film pairs an original orchestral score with [wildlife recordings and sound 
 
 Each player has a truck and a blue marker for their partner. Wildlife, hits, time and weather are shared. Points and journals are individual. Shared hunts leave the solo checkpoint intact and have no raids, player damage or team score. The host runs the wildlife simulation, so pausing or backgrounding the host can stop the animals. Use **Pause → Leave safari** to end a session. A room expires after two minutes without host updates. A disconnected guest's seat is released after 30 seconds.
 
-[Compare the latest original, the earlier fork and this build](review/graphics/README.md). For the full river reflections on a capable device, try High or Ultra. Auto starts lighter on phones.
+[Compare the phone views](review/graphics/iphone.md) or [see the desktop comparison](review/graphics/README.md). On phones, Auto starts on Medium with a compact reflection of the riverbank. It keeps the image sharp at a steady 30 fps. Sustained drops below 27 fps reduce resolution first, then scenery detail. High and Ultra use larger reflections.
 
 ## Play locally
 
@@ -83,7 +83,7 @@ node tests/expedition.cjs --webkit
 
 Set `GAME_URL` to change the local server URL. Use `CHROMIUM_PATH` or `WEBKIT_PATH` to override Playwright's browser executables. The cinema test checks the opening independently of the 3D engine. The other browser tests load `?debug&manual` to advance fixed ticks and render selected frames. The normal game uses requestAnimationFrame. See the [test notes and device checklist](review/README.md).
 
-The two-client test starts its own server and checks the invitation, movement, shared animals, a guest hit, vehicles, departure and solo checkpoint isolation. `node tests/views.cjs` captures the camp, track and river to a temporary directory.
+The two-client test starts its own server and checks the invitation, movement, shared animals, a guest hit, vehicles, departure and solo checkpoint isolation. `node tests/views.cjs` captures desktop views to a temporary directory. `node tests/mobile-views.cjs` records the WebKit touch layout on Auto, and `--low` checks the fallback manually.
 
 ## Where to tune the game
 

@@ -1,4 +1,6 @@
-# Safari Hunt • visual review
+# Safari Hunt • desktop visual review
+
+[Compare all three versions in the phone layout](iphone.md).
 
 The fork and [the original](https://github.com/berryhilljaydavis-spec/safari-hunt/tree/e4f4ccd196f2d2547ec95a3c175ac390d256a9dd) diverged at `6fb26fb`. The original has since added a new grass system, a higher-detail sky, coat shading, water and a film pass. Comparing the fork to the old reference understated the gap, especially at the river.
 
@@ -12,11 +14,11 @@ These are screenshots from the games. Click any frame for full resolution. The f
 
 ## What changed
 
-**River.** The earlier fork painted large blue areas over the water. The original already had smaller ripples and a more plausible color. In the new fork, check the elephant's reflection and the two tree crowns. High and Ultra render the far bank through a second, mirrored camera near the water. Short waves break up those reflections, with a shallower sand color near the edge.
+**River.** Look for the reflections beneath the elephant and the tree crowns. The shore now transitions from wet silt to sand, reeds and clusters of shrubs. Ripples distort the bank reflected in the water.
 
-**Track.** The original had finer grass and a more convincing sky. The new fork has two layers of grass, seed heads, tree shadows, a cloud panorama from Kloofendal in South Africa and haze over the distant hills. The pack, sling, rifle and hide have additional surface detail. The original's vegetation still looks especially continuous on the distant slopes. Check the new grass for gaps and visible transitions while driving.
+**Track.** Individual curved leaves fill the foreground. Patches of scanned grass extend into the middle distance with seed heads, wind and colour variation. The distant hills come from a Golden Gate Highlands panorama. The sky above uses moving clouds photographed at Kloofendal. Both panoramas are from South Africa and are [credited in the game](../../docs/credits.html).
 
-**Camp.** The first fork image had hard silhouettes, a dim pickup and flat canvas. Look at the new tent seams, the sag between ties, dust on the doors, pebbles, buckles and suspended pot. The daylight now crosses the track from the side. The lighting still changes over time and responds to rain and fog.
+**Camp.** An acacia casts broken shadows across the clearing. A lower morning sun lights the tent folds and gear. Daylight still changes with time and weather. Continue restores the saved hour.
 
 ## Phone layout
 
@@ -24,7 +26,9 @@ These are screenshots from the games. Click any frame for full resolution. The f
 |---|---|
 | ![WebKit walking controls](mobile-camp.jpg) | ![WebKit driving controls](mobile-truck.jpg) |
 
-Auto starts on Medium for touch screens. Low and Medium draw the scene directly and use sky reflections. High and Ultra add reflected geometry near the river. On compatible desktop browsers they also add contact shading, moving cloud shadows, light scatter and highlight diffusion. WebKit uses direct tone mapping at every level to avoid dark patches in tree canopies.
+Auto starts on Medium for touch screens. Near water, Medium reflects wildlife and the bank at 224 × 128 up to eight times per second. Low uses the sky and riverbed. High and Ultra capture a wider area at higher resolution. On compatible desktop browsers they also add screen-space contact shading, light scatter and highlight diffusion.
+
+WebKit grades the scene directly to avoid artifacts with floating-point render targets. The direct pass includes sunlit haze, moving cloud shadows on the ground and cooler shadows. A steady 30 Hz refresh leaves the selected Auto level intact.
 
 ## Capture method
 
