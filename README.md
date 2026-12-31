@@ -61,7 +61,7 @@ You carry a .500 Magnum. Raising the sight switches to a Marlin .45-70 lever act
 On a phone, tap the sight or start dragging from it. The center dot stays fixed as you turn the rifle. Keep your movement thumb on the stick and use the rest of the view to aim.
 
 - Spread two fingers on the scope to zoom in. Pinch together to widen the view. Lifting one finger lets the other resume aiming. A pinch that starts on Fire cancels that shot.
-- Make short drags for precision. Drag farther sideways and hold to keep turning, even at 35×. Follow the bearing at the top of the scope. Hold a long vertical drag to look uphill or downhill. Lift your thumb or slide it back to stop.
+- Nudge the dot with a short drag. To track a moving animal, drag in its direction and hold. Ease your thumb toward its starting point to slow down. Diagonal drags follow slopes. Pull farther for a continuous 360° turn, even at 35×. Lift your thumb or return it to the starting point to stop.
 - To take a shot, tap Fire or drag from it and release.
 
 **Settings → Touch aim assist** gives a brief nudge toward a visible target when you raise the sight. Move your thumb to take over. Use **Aiming speed** to adjust precision independently of free look.
@@ -82,6 +82,8 @@ npm install --prefix "$tools_dir" playwright
 export NODE_PATH="$tools_dir/node_modules"
 node tests/cinema.cjs
 node tests/controls.cjs
+node tests/tracking.cjs
+node tests/distance.cjs
 node tests/duo.cjs
 node tests/expedition.cjs
 node tests/expedition.cjs --webkit

@@ -116,7 +116,10 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
     // A small drag follows the apparent size in the lens. Sustained turns
     // are already in radians and remain possible even at full magnification.
     dragScope(dx, dy, shortEdge) {
-      const k = (2 * baseTangent) / (shortEdge * cam.zoom);
+      // Immediately after pinching out, the view is still widening.
+      // A drag must never jump by more than its visible pixel travel.
+      const visible = tangent(camera.fov) * Math.min(1, camera.aspect);
+      const k = (2 * Math.min(visible, baseTangent / cam.zoom)) / shortEdge;
       cam.rotate(-dx * k, dy * k);
     },
     rotate(yaw, pitch) {

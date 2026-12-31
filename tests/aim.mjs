@@ -201,3 +201,16 @@ test('thumb precision and the shot direction match across aspect ratios after mu
     }
   }
 });
+
+test('a small drag just after rapidly widening the view never jumps across the glass', () => {
+  const { cam, camera, gun, tick } = setup({ touch: true });
+  gun.aim = true;
+  cam.setZoom(35);
+  tick(40);
+  cam.setZoom(1);
+  const point = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), 130);
+  cam.dragScope(6, 0, 390);
+  tick();
+  const travel = Math.abs(point.project(camera).x) * camera.aspect * 195;
+  assert.ok(travel > 0 && travel <= 6.1);
+});

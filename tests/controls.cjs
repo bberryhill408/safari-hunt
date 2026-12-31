@@ -151,13 +151,23 @@ async function mobile(browser, engine) {
       );
     }
   }
+  // Manual mode has no animation loop. Advance the same fixed ticks that
+  // consume the phone's touch samples in the live game.
+  const waitForAim = (key, from, travel) =>
+    p.waitForFunction(
+      ([key, from, travel]) => {
+        dbg.step(1 / 60);
+        return (dbg.cam[key] - from) * Math.sign(travel) > Math.abs(travel);
+      },
+      [key, from, travel],
+    );
   // A thumb can raise the scope and steer it in the same gesture.
   const before = (await step(p)).yaw;
   const finger = { ...(await center(p, 'aim')), id: 1 };
   await send(cdp ? 'touchStart' : 'pointerdown', [finger]);
   finger.x -= 36;
   await send(cdp ? 'touchMove' : 'pointermove', [finger]);
-  await p.waitForFunction((yaw) => dbg.cam.yaw > yaw + 0.02, before);
+  await waitForAim('yaw', before, 0.02);
   assert.equal((await step(p)).zoom, 4);
   await send(cdp ? 'touchEnd' : 'pointercancel', cdp ? [] : [finger]);
   // A pinch across the sight never pans or walks. The finger that stays
@@ -212,12 +222,12 @@ async function mobile(browser, engine) {
   assert.ok(Math.abs(zoomed.yaw - still.yaw) < 0.00001);
   b.x -= 8;
   await move([b]);
-  await p.waitForFunction((y) => dbg.cam.yaw > y, zoomed.yaw);
+  await waitForAim('yaw', zoomed.yaw, 0.00001);
   const fine = await step(p, 10);
   assert.ok(fine.yaw - zoomed.yaw < 0.002);
   b.x -= 173;
   await move([b]);
-  await p.waitForFunction((y) => dbg.cam.yaw > y + 0.01, fine.yaw);
+  await waitForAim('yaw', fine.yaw, 0.01);
   const turning = await step(p, 150);
   assert.ok(turning.yaw > zoomed.yaw + Math.PI * 2, '35× turn stopped at the scope edge');
   assert.equal(await p.evaluate(() => document.documentElement.dataset.turn), 'left');
@@ -240,7 +250,7 @@ async function mobile(browser, engine) {
   await down(pan);
   pan.x += 171;
   await move([pan]);
-  await p.waitForFunction((y) => dbg.cam.yaw < y - 0.01, turning.yaw);
+  await waitForAim('yaw', turning.yaw, -0.01);
   const reversed = await step(p, 150);
   assert.ok(reversed.yaw < turning.yaw - 2 * Math.PI);
   assert.equal(await p.evaluate(() => document.documentElement.dataset.turn), 'right');
@@ -248,14 +258,17 @@ async function mobile(browser, engine) {
   assert.ok((await p.textContent('#scopeHeading')).endsWith(String(bearing).padStart(3, '0') + '°'));
   pan.x -= 171;
   await move([pan]);
-  await p.waitForFunction((y) => dbg.cam.yaw > y + 0.01, reversed.yaw);
-  const steady = await step(p);
+  await p.waitForFunction(() => {
+    dbg.step(1 / 60);
+    return !document.documentElement.dataset.turn;
+  });
+  const steady = await step(p, 10);
   assert.equal((await step(p, 15)).yaw, steady.yaw);
   assert.equal(await p.evaluate(() => document.documentElement.dataset.turn), undefined);
   const pitch = await p.evaluate(() => dbg.cam.pitch);
   pan.y += 180;
   await move([pan]);
-  await p.waitForFunction((y) => dbg.cam.pitch > y, pitch);
+  await waitForAim('pitch', pitch, 0.00001);
   assert.equal((await step(p, 10)).yaw, steady.yaw);
   const tilted = await p.evaluate(() => dbg.cam.pitch);
   assert.ok(tilted > pitch + 0.1);
@@ -295,7 +308,7 @@ async function mobile(browser, engine) {
   left.y -= 43;
   right.x -= 55;
   await send(cdp ? 'touchMove' : 'pointermove', [left, right]);
-  await p.waitForFunction((y) => dbg.cam.yaw > y + 0.025, startYaw);
+  await waitForAim('yaw', startYaw, 0.025);
   const both = await step(p, 4);
   assert.ok(both.input.y > 0.7 && both.aim && both.zoom === 4);
   assert.equal(both.ammo, 5);

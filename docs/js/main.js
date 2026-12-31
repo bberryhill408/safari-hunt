@@ -354,17 +354,23 @@ let mapT = 0;
 const sight = createSight(camera, animals, raid),
   ray = sight.ray;
 // Keep the small hit tolerance from covering a large part of the view at 35×.
-const aimAt = (cursor = input.cursor) => sight.aimAt(0.11 * Math.min(1, 8 / cam.zoom), cursor);
-const motion = interpolator([
-  truck.root,
-  hunter.root,
-  camera,
-  raid.truck.root,
-  ...raid.gang.map((g) => g.root),
-  ...animals.all.map((a) => a.root),
-]);
+const aimAt = (cursor = input.cursor) =>
+  sight.aimAt(0.11 * Math.min(1, 8 / cam.zoom), cursor, game.sightRange);
+const motion = interpolator(
+  [
+    truck.root,
+    hunter.root,
+    camera,
+    raid.truck.root,
+    ...raid.gang.map((g) => g.root),
+    ...animals.all.map((a) => a.root),
+  ],
+  animals.all,
+);
+const rifleScope = () => cam.lens === 'rifle';
+const shown = { shot: null, point: null, origin: new V(), direction: new V(), time: 0 };
 const simulation = fixedClock((dt) => {
-  motion.before();
+  motion.before(rifleScope());
   step(dt);
 });
 const journal = document.createElement('section');
@@ -440,6 +446,7 @@ function reset(saved = null) {
   }
   setDriving(!!saved?.driving, true);
   cam.reset();
+  shown.shot = null;
   if (game.driving) cam.recenter();
   sky.reset(saved?.hour ?? 7.85);
   trace.visible = false;
@@ -563,6 +570,7 @@ function end(a) {
   }
 }
 function pause() {
+  shown.shot = null;
   if (mode !== 'play') return;
   cam.correction = null;
   mode = 'pause';
@@ -759,6 +767,7 @@ function updatePower() {
   if (cam.lens === 'rifle') $('reading').style.setProperty('--power', cam.zoomFraction * 100 + '%');
 }
 function updateLens() {
+  shown.shot = null;
   document.body.classList.toggle('scoped', cam.lens === 'rifle');
   updatePower();
   $('aim').setAttribute('aria-pressed', String(!!cam.lens));
@@ -771,7 +780,7 @@ function aim(on) {
   $('aim').classList.toggle('on', gun.aim);
   document.body.classList.toggle('aiming', gun.aim);
   if (input.touch && cam.lens === 'rifle' && !scopeHinted) {
-    say('Pinch to zoom · Drag sideways and hold to keep turning', 'scopeHint');
+    say('Pinch to zoom · Drag and hold to track · Pull farther to turn', 'scopeHint');
     scopeHinted = true;
   }
 }
@@ -824,7 +833,25 @@ function shoot() {
     auto = gun.kind === 'ar15';
   gun.ammo--;
   gun.wait = W.wait;
-  const { hit, far } = aimAt(input.press ?? input.cursor);
+  // Use the exact ray and pose from the last displayed frame, unless
+  // the mouse moved again between the frame and the press.
+  const target = shown.shot?.hit;
+  const point = input.press ?? input.cursor;
+  const samePoint = point?.x === shown.point?.x && point?.y === shown.point?.y;
+  const presented =
+    rifleScope() &&
+    samePoint &&
+    input.tap &&
+    shown.shot &&
+    clock - shown.time < 0.1 &&
+    !target?.a?.dead &&
+    !target?.foe?.dead;
+  if (presented) {
+    ray.o.copy(shown.origin);
+    ray.d.copy(shown.direction);
+  }
+  const { hit, far } = presented ? shown.shot : aimAt(point);
+  shown.shot = null;
   man.yaw = input.cursor ? Math.atan2(ray.d.x, ray.d.z) : cam.yaw;
   man.shotT = 1.2;
   if (auto) sfx.ar();
@@ -982,8 +1009,8 @@ function clashRaid() {
   }
 }
 const labels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-function heading() {
-  const bearing = Math.round((((-cam.yaw * 180) / Math.PI) % 360) + 360) % 360;
+function heading(yaw = cam.yaw) {
+  const bearing = Math.round((((-yaw * 180) / Math.PI) % 360) + 360) % 360;
   return labels[Math.round(bearing / 45) % 8] + ' ' + String(bearing).padStart(3, '0') + '°';
 }
 function updateHud() {
@@ -1017,8 +1044,7 @@ function updateHud() {
   $('hp').style.transform = 'scaleX(' + man.hp / 100 + ')';
   $('hpbar').classList.toggle('low', man.hp < 35);
 }
-function updateSight() {
-  const h = !game.driving && (cam.lens || game.explorer || input.cursor) ? aimAt().hit : null;
+function updateSight(h = !game.driving && (cam.lens || game.explorer || input.cursor) ? aimAt().hit : null) {
   $('cross').classList.toggle('hot', !!h);
   let label = h ? (h.a?.spec.name || 'Poacher') + '  ·  ' + Math.round(h.t) + ' m' : '';
   if (game.crouch && !game.driving && !h && !cam.lens) {
@@ -1080,6 +1106,7 @@ function updatePlay(dt) {
   }
   if ((man.calm -= dt) < 0 && man.hp < 100) man.hp = Math.min(100, man.hp + 6 * dt);
   game.zoom = cam.lens ? cam.zoom : 0;
+  game.sightRange = cam.lens === 'rifle' ? Math.max(260, scene.fog.far) : 260;
   if (game.zoom) {
     const yaw = input.cursor ? (cam.aimYaw ?? cam.yaw) : cam.yaw;
     game.aimX = Math.sin(yaw);
@@ -1111,7 +1138,7 @@ function step(dt) {
   if (game.online) duo.tick(dt);
   if (mode === 'play' && !game.trial) tracks.update(dt, clock, game.focus, sky.rain);
   cam.move(dt, mode === 'menu', clock);
-  if (input.touch && cam.lens === 'rifle') {
+  if (manual && input.touch && cam.lens === 'rifle') {
     const label = heading();
     if ($('scopeHeading').textContent !== label) $('scopeHeading').textContent = label;
   }
@@ -1137,7 +1164,7 @@ function step(dt) {
     }
     input.tap = false;
     input.press = null;
-    if (cam.lens || game.explorer || input.cursor) updateSight();
+    if ((manual || !rifleScope()) && (cam.lens || game.explorer || input.cursor)) updateSight();
     if ((mapT -= dt) <= 0) {
       mapT = 0.1;
       drawMap();
@@ -1257,10 +1284,26 @@ function frame(now) {
   const t = performance.now(),
     alpha = simulation.advance(raw),
     work = performance.now() - t;
-  // Render the same camera and poses that produced the sight reading this tick.
-  if (cam.lens) draw();
-  else motion.render(alpha, draw);
+  present(alpha);
   metrics(raw, work);
+}
+function drawScope() {
+  shown.point = input.cursor;
+  shown.shot = aimAt();
+  shown.origin.copy(ray.o);
+  shown.direction.copy(ray.d);
+  shown.time = clock;
+  if (input.touch) {
+    const label = heading(Math.atan2(ray.d.x, ray.d.z));
+    if ($('scopeHeading').textContent !== label) $('scopeHeading').textContent = label;
+  }
+  updateSight(shown.shot.hit);
+  draw();
+}
+function present(alpha) {
+  if (rifleScope()) motion.render(alpha, drawScope);
+  else if (cam.lens) draw();
+  else motion.render(alpha, draw);
 }
 addEventListener('resize', resize);
 window.visualViewport?.addEventListener('resize', resize);
@@ -1336,6 +1379,7 @@ if (debug)
       return log;
     },
     render: draw,
+    present,
     advance: simulation.advance,
   };
 if (!manual) {

@@ -68,7 +68,17 @@ These WebKit captures use a touch viewport at 844 × 390 and a staged zebra 124 
 
 This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Pinch across the scope to zoom on touchscreens, or use the wheel or + and −. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
 
+### Tracking moving wildlife
+
+Run `node tests/tracking.cjs` with the game server running. WebKit and Chromium pinch to 35× and follow a zebra crossing at 13 m/s, 124 m away. The test stages the starting position and direction, then runs normal movement, collision, skeletal animation and camera input. It samples the actual mesh at render time, checks the frame between two simulation ticks and fires once. Set `SCOPE_CAPTURES` to an existing directory to save the six frames from each engine.
+
+Run `node tests/distance.cjs` to repeat the WebKit stress test. Six 15-second runs alternate between undisturbed and fleeing herds while the camera turns and zoom changes every 1.5 seconds. Each sample measures a living animal at least 85 metres away on a single simulation tick. The test checks travel against the model’s forward direction, including sideways movement, running in place and stride speed. It also measures pan speed for a range of thumb positions at 35×.
+
+For an on-device check, start at 3×, hold a slow diagonal pan, then pinch to 35× and lift one finger. Try following an animal with a medium pull. Ease the thumb back until the pan stops, then reverse direction. Check the same movement as a guest with a friend hosting.
+
 ## Automated coverage
+
+- The wildlife tests exercise all 17 species, test contact with the ground on both zebra and elephant models, and replay delayed or repeated multiplayer updates. The scope tests check continuous motion and optical zoom at simulated 30, 60, 90 and 120 Hz.
 
 - The aiming tests cover alignment, magnification, touch assist, manual override and cover. Browser tests check full turns in both directions at 35×, vertical movement, switching from a pinch to one thumb, walking during a pinch, cancelling Fire, mouse wheel zoom, swapping sights during a raid and a scoped shot against an animal model.
 - The chassis tests exercise steering response, suspension, brake-to-reverse, tyre contact, handbrake slip, surface changes, collision response, recovery, and repeated driving at 30, 60, 90 and 120 Hz render schedules.

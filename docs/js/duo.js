@@ -1,12 +1,12 @@
 import { buildHuman, buildTruck } from './actors.js';
 import { createMovement } from './movement.js';
 import { angleDelta } from './simulation.js';
+import { herdPlayback } from './herd-motion.js';
 import { packTruck } from './cargo.js';
 
 const $ = (id) => document.getElementById(id);
 const weather = ['clear', 'cloud', 'rain', 'fog'];
 const round = (x) => Math.round(x * 100) / 100;
-const mix = (a, b, t) => a + (b - a) * t;
 const rotate = (a, b, t) => a + angleDelta(b, a) * t;
 const code = /^#join=([a-f0-9]{32})$/;
 async function send(data, leaving = false) {
@@ -91,6 +91,7 @@ function partner(scene) {
 }
 
 export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start, unlock, settings }) {
+  const playHerd = herdPlayback(animals.all);
   const localSizes = animals.all.map((a) => a.scale);
   let rig,
     seat = null,
@@ -173,7 +174,7 @@ export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start
           a.speed,
           a.dead || 0,
           a.hp,
-          a.tilt.rotation.x,
+          a.dead ? a.tilt.rotation.x : -a.pitch,
           a.scale,
           a.tilt.rotation.z,
           a.tilt.position.y,
@@ -235,37 +236,7 @@ export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start
     if (!seat.host && other.herd) {
       sky.setHour(other.time[0]);
       sky.setWeather(weather[other.time[1]]);
-      for (let i = 0; i < animals.all.length; i++) {
-        const a = animals.all[i],
-          q = other.herd[i];
-        if (!q) continue;
-        const [x, y, z, yaw, speed, dead, hp, pitch, size, roll, lift] = q;
-        const t = Math.hypot(a.p.x - x, a.p.z - z) > 12 ? 1 : k;
-        a.p.x = mix(a.p.x, x, t);
-        a.p.y = mix(a.p.y, y, t);
-        a.p.z = mix(a.p.z, z, t);
-        a.root.rotation.y = a.yaw = rotate(a.yaw, yaw, t);
-        const dist = a.p.distanceTo(game.focus);
-        a.root.visible = dist < 260 && dead < 25;
-        a.hp = hp;
-        a.dead = dead;
-        if (!a.root.visible) continue;
-        a.detailForView(game, dist);
-        a.mesh.castShadow = dist < 45;
-        // Local spawns vary in size. Match both silhouette and hit volumes to the host.
-        if (size && size !== a.scale) {
-          a.scale = size;
-          a.tilt.scale.setScalar(size);
-        }
-        a.tilt.rotation.x = pitch;
-        a.tilt.rotation.z = roll ?? (dead ? 1.5 * Math.min(1, dead / 0.55) : 0);
-        a.tilt.position.y = lift ?? 0;
-        if (!dead) {
-          a.speed = speed;
-          a.age += dt;
-          a.animate(dt, a.kind === 'crocodile');
-        }
-      }
+      playHerd(other, game, dt, !received);
     }
     received = true;
   }

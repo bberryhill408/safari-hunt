@@ -1,3 +1,4 @@
+import { resetPull, steerScope } from './scope.js';
 import { preferences } from './preferences.js';
 
 const $ = (id) => document.getElementById(id);
@@ -305,15 +306,13 @@ export function createControls(actions) {
     joy.y = (-dy / (length || 1)) * fraction;
     knob.style.transform = 'translate(' + joy.x * 39 + 'px,' + -joy.y * 39 + 'px)';
   }
-  // Thumb travel close to the starting point is direct, pixel-scale aim.
-  // Pull farther to keep turning. Shorten the throw next to a screen edge
-  // so the same thumb can sweep either way even from the Fire button.
-  function sweepRate(delta, start, size) {
-    const room = delta > 0 ? size - start : start;
-    const full = Math.max(40, Math.min(room * 0.84, 162, Math.min(innerWidth, innerHeight) * 0.42));
-    const amount = Math.max(0, Math.min(1, (Math.abs(delta) / full - 0.54) / 0.46));
-    // Ease in gradually so a little extra travel can still track a slow target.
-    return Math.sign(delta) * amount ** 3 * (4 - 3 * amount);
+  function drag(p, amount) {
+    if (!p.pendingX && !p.pendingY) return;
+    const x = p.pendingX * amount,
+      y = p.pendingY * amount;
+    p.pendingX -= x;
+    p.pendingY -= y;
+    actions.dragScope(x * settings.aimSpeed, y * settings.aimSpeed * (settings.invert ? -1 : 1));
   }
   let turnSign = 0;
   function showTurn(rate) {
@@ -349,10 +348,7 @@ export function createControls(actions) {
   }
   function endPinch() {
     // Rebase the remaining finger before it resumes steering.
-    for (const p of [pinch.a, pinch.b]) {
-      p.startX = p.x;
-      p.startY = p.y;
-    }
+    for (const p of [pinch.a, pinch.b]) resetPull(p);
     pinch = null;
     root.removeAttribute('data-pinch');
   }
@@ -363,7 +359,7 @@ export function createControls(actions) {
     e.preventDefault();
     if (e.pointerType !== 'mouse') touchMode(true);
     const target = e.currentTarget;
-    const p = { target, type: target.id, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY };
+    const p = { target, type: target.id, x: e.clientX, y: e.clientY };
     try {
       target.setPointerCapture(e.pointerId);
     } catch {}
@@ -408,6 +404,7 @@ export function createControls(actions) {
       command(p.type === 'bino' ? 'binoculars' : p.type);
       return;
     }
+    if (canSteer(p)) resetPull(p);
     if (e.pointerType === 'touch') joinPinch(p);
     contacts.set(e.pointerId, p);
   }
@@ -429,7 +426,10 @@ export function createControls(actions) {
         const next = span(pinch.a, pinch.b);
         actions.magnify(pinch.power * (next / pinch.span));
       } else if (actions.scoped() && input.touch) {
-        actions.dragScope(dx * settings.aimSpeed, dy * settings.aimSpeed * (settings.invert ? -1 : 1));
+        // Collect all samples before the next physics step. Event frequency
+        // varies considerably between Safari, Chrome and high-refresh phones.
+        p.pendingX += dx;
+        p.pendingY += dy;
       } else {
         const gain = actions.isAiming() ? Math.min(1.35, 470 / innerHeight) : 1.36;
         look(dx, dy, gain);
@@ -441,7 +441,10 @@ export function createControls(actions) {
     if (!p) return;
     contacts.delete(e.pointerId);
     if (pinch && (pinch.a === p || pinch.b === p)) endPinch();
-    if (canSteer(p)) showTurn(0);
+    if (canSteer(p)) {
+      if (e.type === 'pointerup' && actions.scoped() && playing()) drag(p, 1);
+      showTurn(0);
+    }
     if (p === joy) rest();
     if (p.type === 'fire') {
       if (e.type === 'pointercancel') input.tap = false;
@@ -515,23 +518,21 @@ export function createControls(actions) {
     let sprint = keys.has(bindings.sprint) || Math.hypot(x, y) > 0.87;
     for (const p of contacts.values()) {
       if (scoped && !pinch && canSteer(p)) {
-        const travelX = p.x - p.startX,
-          travelY = p.y - p.startY;
-        // Keep the horizon steady on a long sideways sweep. A deliberate
-        // vertical pull can also follow a slope without repeated swipes.
-        if (Math.abs(travelY) > 1.5 * Math.abs(travelX)) {
-          tilt = sweepRate(travelY, p.startY, innerHeight) * (settings.invert ? -1 : 1);
-        } else sweep = sweepRate(travelX, p.startX, innerWidth);
+        const settled = Math.abs(p.pendingX) + Math.abs(p.pendingY) < 0.08;
+        drag(p, settled ? 1 : -Math.expm1(-dt * 54));
+        steerScope(p, actions.scopePower(), innerWidth, innerHeight, dt);
+        sweep = p.pan;
+        tilt = p.tilt * (settings.invert ? -1 : 1);
       }
       if (p.type === 'gas') gas = true;
       if (p.type === 'brake') brake = true;
       if (p.type === 'handbrake') handbrake = true;
       if (p.type === 'fire' && !p.release) fire = true;
     }
-    showTurn(sweep);
+    showTurn(Math.abs(sweep) > 0.001 ? sweep : 0);
     if (sweep || tilt) {
-      const speed = settings.aimSpeed * dt * Math.PI;
-      actions.turnScope(-sweep * speed * 0.85, tilt * speed * 0.23);
+      const speed = settings.aimSpeed * dt;
+      actions.turnScope(-sweep * speed, tilt * speed);
     }
     if (driving) y = brake ? -1 : +gas;
     let gp;
