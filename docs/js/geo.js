@@ -4,6 +4,7 @@ const cache = new Map(), V = THREE.Vector3;
 const lin = hex => { if (!cache.has(hex)) cache.set(hex, new THREE.Color(hex)); return cache.get(hex); };
 export const v = (x, y, z) => new V(x, y, z);
 let seed = 7;
+export function seedGeometry(value) { seed = value; }
 export const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 export const rr = (a, b) => a + rnd() * (b - a);
 /** Mesh density: `sides` scales ring segments, `rings` is the minimum curve subdivision. */
