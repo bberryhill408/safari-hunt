@@ -1,7 +1,71 @@
 # Safari Hunt
 
-Third-person safari hunting game for iPhone Safari. Static files in `docs/`, no build step.
+Drive the tracks of the Mara Reserve, photograph 17 species or head out on a hunt. The game runs in a WebGL 2 browser on desktop and mobile. The HTML, modules, Three.js library, textures and models are served from `docs/`. There is no runtime package installation or build step.
 
-Run locally: `python3 -m http.server 8090 -d docs`
+![The expedition truck at sunrise](review/title.jpg)
 
-Keyboard: WASD move, mouse look, click fire, Q aim, R reload, E drive.
+## Play locally
+
+From the repository root, start a local server.
+
+```sh
+python3 -m http.server 8090 --bind 127.0.0.1 -d docs
+```
+
+Open [localhost:8090](http://127.0.0.1:8090/). For a phone on a trusted local network, bind to `0.0.0.0` and open the computer's LAN address on port 8090 in Safari. The existing Netlify configuration publishes only `docs/`. Keep the asset paths and [credits](docs/credits.html) together when hosting elsewhere.
+
+## Pick a route
+
+- **Ridge Run** starts in the truck. The clock starts when you move. Drive between the gold flags, use the pale flags to anticipate the next turn and follow the arrow if you miss a gate. Cross all 18 gates to set a local best. Restart from the pause menu to compare splits.
+- **Explorer** replaces hunting with photography and removes enemy attacks. Try the binoculars near a herd, then use the camera when the species name appears. The journal keeps your latest photograph of each species. Select a thumbnail to download it.
+- **Safari** adds tracking, hunting and poacher raids. Crouch near prints to identify their direction and age. Your first raid follows seven successful hunts. You can switch weapons during the raid. Losing all health ends that expedition.
+
+Safari and Explorer share a checkpoint. The game saves it every five seconds and on pause. Continue restores the expedition, positions, score, journal, health, rifle ammunition and time of day. The truck resumes at rest, wildlife positions can change and unfinished raids restart. Ridge Run has independent records. Photos, settings and records stay in the current browser's local storage on this site.
+
+![Ridge Run with landscape touch controls](review/ridge-run.jpg)
+
+## Controls
+
+| Action | Desktop | Touch, default layout |
+| --- | --- | --- |
+| Walk or sprint | WASD or arrows, hold left Shift to sprint | Drag on the left, push to the rim to sprint |
+| Look | Mouse | Swipe on the right |
+| Aim, shoot or take a photo | Right mouse, left mouse | Sight and fire or shutter, drag to adjust |
+| Zoom, binoculars | Wheel while aiming, B | + / − while aiming, binoculars button |
+| Crouch, reload, switch shoulder | C or Ctrl, R, Q | Crouch and reload buttons |
+| Enter or exit a stopped truck | E | Drive or Get out |
+| Accelerate, steer, brake | W, A/D, S | Gas, slide the steering control, Brake |
+| Reverse | Keep holding S after stopping | Keep holding Brake after stopping |
+| Handbrake | Space | Brake icon above the pedals |
+| Chase camera, recenter | V, X | Camera, center sight |
+| Recover truck | T | Pause → Recover truck |
+| Raid weapons | F or 1/2 | Weapon button |
+| Map, pause and journal | M, Esc or J | Tap the minimap, pause or book |
+
+The map pauses play. Drag to pan, tap to place a waypoint, and use Locate to find the truck or ranger. The field guide lists current key bindings and standard gamepad controls. Settings include remapping, mirrored touch controls, button size, steering response, camera motion, sound and graphics. During play, pause and use Settings → Set time of day to try a night drive.
+
+## Testing
+
+Use Node 24 for the simulation tests. The browser tests also need Playwright and a running local server. The following commands keep the test dependencies outside the game.
+
+```sh
+for file in docs/js/*.js tests/*.cjs; do node --check "$file" || exit 1; done
+for suite in tests/*.mjs; do node "$suite" || exit 1; done
+
+tools_dir=$(mktemp -d)
+npm install --prefix "$tools_dir" playwright
+"$tools_dir/node_modules/.bin/playwright" install chromium webkit
+export NODE_PATH="$tools_dir/node_modules"
+node tests/controls.cjs
+node tests/expedition.cjs
+node tests/expedition.cjs --webkit
+```
+
+Set `GAME_URL` to change the local server URL. Use `CHROMIUM_PATH` or `WEBKIT_PATH` to override Playwright's browser executables. Browser tests load `?debug&manual` to advance fixed ticks and render selected frames. The normal game uses requestAnimationFrame. See the [test notes and device checklist](review/README.md).
+
+## Where to tune the game
+
+- `simulation.js` runs physics at 60 Hz with bounded catch-up and interpolated render transforms. `chassis.js` handles tyre contact, grip, braking, steering and suspension. `vehicle.js` handles the truck's visual effects. Body lean is limited to keep the truck recoverable.
+- `terrain.js` supplies shared road paths, elevations and surface types for driving, wildlife, the map and the timed route. `world.js`, `materials.js`, `landmarks.js` and `atmosphere.js` build and light the reserve.
+- `controls.js` collects input. `preferences.js` validates local settings. `camera.js` controls tracking, and `sight.js` checks cover from the current camera.
+- `main.js` connects the modes and frame loop. `expedition.js` manages checkpoints, `trial.js` manages gates and splits, and `atlas.js` and `minimap.js` handle navigation.
