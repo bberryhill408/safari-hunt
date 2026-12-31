@@ -1,5 +1,7 @@
 # Playtest notes
 
+**[See the current graphics comparison](graphics/README.md)** for camp, wildlife, river and phone views.
+
 ## A Day in the Bush
 
 [Watch the opening film](../docs/film/reserve.mp4) or use the expand icon on the title screen. The 60-second loop uses 20 licensed clips to cover all 17 species in the game. The closing and opening frames are consecutive moments of the same lion portrait. The edit moves from sunrise and grazing animals into a closer encounter with a cheetah, then follows the herds down to water and out into the sunset.
@@ -42,7 +44,7 @@ On an iPhone, check both orientations with Low Power Mode on and off. If Safari 
 4. In Explorer, set a waypoint for Kingfisher Ford. Cross the water, turn around and try it again in rain. Set the time to Night and check the headlamps.
 5. Stop by wildlife, exit and photograph an animal. Open the journal, save and exit, then refresh and continue. Check your album, score and truck location.
 
-## Captured views
+## Archived views from the first overhaul
 
 | Original camp | Updated camp |
 | --- | --- |
@@ -56,13 +58,29 @@ The camp captures use a 1000 × 590 Chromium viewport. The original runs its nor
 
 ## Rifle sight
 
+| Phone at 3× | Same view at 35× |
+| --- | --- |
+| ![Initial sight at 3× with the touch hint](scope-touch-3x.jpg) | ![Pinching to 35× keeps the dot on the same zebra](scope-touch-35x.jpg) |
+
+These WebKit captures use a touch viewport at 844 × 390 and a staged zebra 124 metres away. The test holds the animal still and advances the simulation manually. Compare the position of the red dot, the bearing and the distance above the sight. The [portrait view at 35×](scope-portrait-35x.jpg) uses the same lens framing at 390 × 844.
+
 ![The rifle scope at 4× with a zebra 28 metres away](scope.jpg)
 
-This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Use the wheel or + and − to zoom. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Pinch across the scope to zoom on touchscreens, or use the wheel or + and −. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+
+### Tracking moving wildlife
+
+Run `node tests/tracking.cjs` with the game server running. WebKit and Chromium pinch to 35× and follow a zebra crossing at 13 m/s, 124 m away. The test stages the starting position and direction, then runs normal movement, collision, skeletal animation and camera input. It samples the actual mesh at render time, checks the frame between two simulation ticks and fires once. Set `SCOPE_CAPTURES` to an existing directory to save the six frames from each engine.
+
+Run `node tests/distance.cjs` to repeat the WebKit stress test. Six 15-second runs alternate between undisturbed and fleeing herds while the camera turns and zoom changes every 1.5 seconds. Each sample measures a living animal at least 85 metres away on a single simulation tick. The test checks travel against the model’s forward direction, including sideways movement, running in place and stride speed. It also measures pan speed for a range of thumb positions at 35×.
+
+For an on-device check, start at 3×, hold a slow diagonal pan, then pinch to 35× and lift one finger. Try following an animal with a medium pull. Ease the thumb back until the pan stops, then reverse direction. Check the same movement as a guest with a friend hosting.
 
 ## Automated coverage
 
-- The aiming tests cover alignment, magnification, touch assist, manual override and cover. Browser tests check mouse wheel zoom, sliding from the sight button, swapping sights during a raid, and a scoped shot against an animal model.
+- The wildlife tests exercise all 17 species, test contact with the ground on both zebra and elephant models, and replay delayed or repeated multiplayer updates. The scope tests check continuous motion and optical zoom at simulated 30, 60, 90 and 120 Hz.
+
+- The aiming tests cover alignment, magnification, touch assist, manual override and cover. Browser tests check full turns in both directions at 35×, vertical movement, switching from a pinch to one thumb, walking during a pinch, cancelling Fire, mouse wheel zoom, swapping sights during a raid and a scoped shot against an animal model.
 - The chassis tests exercise steering response, suspension, brake-to-reverse, tyre contact, handbrake slip, surface changes, collision response, recovery, and repeated driving at 30, 60, 90 and 120 Hz render schedules.
 - A steering controller follows all four road paths with solid scenery, both river crossings and the 18 timed gates enabled. Other tests check sight lines, camera interpolation, weather, save validation and journal progress.
 - Playwright runs keyboard and mouse input, mobile layouts, touch cancellation, simultaneous steering and gas, recovery, pause, restart and Continue. Chromium uses multi-touch input. WebKit uses taps and scripted pointer sequences for simultaneous contacts.
@@ -71,7 +89,9 @@ This Chromium capture uses a staged animal position and manually advanced ticks 
 ## On-device checks still needed
 
 - [ ] In iPhone Safari, try both orientations with the browser bars visible and hidden. Check reachability around the home indicator and camera cutout, then mirror the layout.
-- [ ] Slide from the sight button while walking. Check 3× and 8× zoom, then turn off Touch aim assist and compare precise adjustments.
+- [ ] Walk with the left stick and aim with the right thumb. Pinch from 3× down to 1× and spread to 35× in portrait and landscape. The page should stay put.
+- [ ] At 35×, hold a long drag sideways for a full turn in either direction. Lift and check the view stops immediately. Try a short drag with Touch aim assist turned off.
+- [ ] Pinch with one finger on Fire. Lift either finger and release the other. Ammo should stay the same until the next deliberate shot.
 - [ ] Steer while holding gas. Release one thumb, drag a finger off a button, rotate the device, background Safari and return. Check for stuck input, unwanted scrolling or duplicated audio.
 - [ ] Turn on **Settings → Show performance**. Compare Auto and Low during a ten-minute drive through rain, river crossings and dense vegetation. Record the device, iOS version, frame times, sharpness, battery and heat.
 - [ ] Verify the journal after closing and reopening Safari. Check photo downloads and resume audio after a call or screen lock.

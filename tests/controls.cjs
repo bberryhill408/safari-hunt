@@ -51,7 +51,16 @@ async function desktop(browser) {
   assert.equal((await step(p)).input.sprint, true);
   await p.keyboard.up('w');
   await p.keyboard.up('Shift');
+  assert.equal(await p.evaluate(() => dbg.gun.kind), 'magnum');
+  await p.mouse.move(840, 300);
+  const checkPointer = async () => {
+    const box = await p.locator('#cross').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - 840) < 1 && Math.abs(box.y + box.height / 2 - 300) < 1);
+  };
+  await checkPointer();
   await p.mouse.down({ button: 'right' });
+  assert.equal(await p.evaluate(() => dbg.gun.kind), 'rifle');
+  await checkPointer();
   assert.ok((await step(p)).aim);
   assert.equal(await p.textContent('#power'), '3×');
   await p.mouse.wheel(0, -100);
@@ -61,6 +70,11 @@ async function desktop(browser) {
   assert.equal((await step(p)).ammo, 4);
   await p.mouse.up({ button: 'right' });
   assert.equal((await step(p)).aim, false);
+  assert.deepEqual(await p.evaluate(() => [dbg.gun.kind, dbg.gun.ammo, dbg.gun.mags.rifle]), [
+    'magnum',
+    5,
+    4,
+  ]);
   await p.keyboard.press('r');
   assert.equal((await step(p, 125)).ammo, 5);
 
@@ -130,22 +144,179 @@ async function mobile(browser, engine) {
                 cancelable: true,
               }),
             );
-            if (type === 'pointercancel') delete targets[id];
+            if (type === 'pointercancel' || type === 'pointerup') delete targets[id];
           }
         },
         { type, points },
       );
     }
   }
+  // Manual mode has no animation loop. Advance the same fixed ticks that
+  // consume the phone's touch samples in the live game.
+  const waitForAim = (key, from, travel) =>
+    p.waitForFunction(
+      ([key, from, travel]) => {
+        dbg.step(1 / 60);
+        return (dbg.cam[key] - from) * Math.sign(travel) > Math.abs(travel);
+      },
+      [key, from, travel],
+    );
   // A thumb can raise the scope and steer it in the same gesture.
   const before = (await step(p)).yaw;
   const finger = { ...(await center(p, 'aim')), id: 1 };
   await send(cdp ? 'touchStart' : 'pointerdown', [finger]);
   finger.x -= 36;
   await send(cdp ? 'touchMove' : 'pointermove', [finger]);
-  await p.waitForFunction((yaw) => dbg.cam.yaw > yaw + 0.02, before);
+  await waitForAim('yaw', before, 0.02);
   assert.equal((await step(p)).zoom, 4);
   await send(cdp ? 'touchEnd' : 'pointercancel', cdp ? [] : [finger]);
+  // A pinch across the sight never pans or walks. The finger that stays
+  // down can then pan an entire turn at maximum zoom without a second swipe.
+  const down = async (point, held = []) =>
+    send(cdp ? 'touchStart' : 'pointerdown', cdp ? [...held, point] : [point]);
+  const move = (points) => send(cdp ? 'touchMove' : 'pointermove', points);
+  const up = async (point, last = false) => send(cdp ? 'touchEnd' : 'pointerup', cdp && last ? [] : [point]);
+  const waitPower = (power) => p.waitForFunction((power) => Math.abs(dbg.cam.zoom - power) < 0.02, power);
+  const a = { id: 31, x: 310, y: 186 },
+    b = { id: 32, x: 510, y: 186 };
+  const still = await step(p, 25);
+  await down(a);
+  await down(b, [a]);
+  a.x = 290;
+  b.x = 580;
+  await move([a, b]);
+  await waitPower(5.8);
+  assert.equal(await p.textContent('#power'), '5.8×');
+  assert.equal((await step(p)).yaw, still.yaw);
+  a.x = 410;
+  b.x = 435;
+  await move([a, b]);
+  await waitPower(1);
+  assert.equal(await p.textContent('#power'), '1×');
+  await step(p);
+  a.x = 160;
+  b.x = 690;
+  await move([a, b]);
+  await waitPower(21.2);
+  await up(a);
+  assert.equal((await step(p, 5)).yaw, still.yaw);
+  await up(b, true);
+  a.x = 310;
+  b.x = 510;
+  await down(a);
+  await down(b, [a]);
+  a.x = 190;
+  b.x = 650;
+  await move([a, b]);
+  await waitPower(35);
+  assert.equal(await p.textContent('#power'), '35×');
+  await step(p);
+  a.x -= 30;
+  b.x -= 30;
+  await move([a, b]);
+  assert.equal((await step(p)).zoom, 35, 'moving both fingers together changed the power at its limit');
+  await up(a);
+  const zoomed = await step(p, 35);
+  assert.equal(zoomed.input.x, 0);
+  assert.equal(zoomed.input.y, 0);
+  assert.ok(Math.abs(zoomed.yaw - still.yaw) < 0.00001);
+  b.x -= 8;
+  await move([b]);
+  await waitForAim('yaw', zoomed.yaw, 0.00001);
+  const fine = await step(p, 10);
+  assert.ok(fine.yaw - zoomed.yaw < 0.002);
+  b.x -= 173;
+  await move([b]);
+  await waitForAim('yaw', fine.yaw, 0.01);
+  const turning = await step(p, 150);
+  assert.ok(turning.yaw > zoomed.yaw + Math.PI * 2, '35× turn stopped at the scope edge');
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.turn), 'left');
+  assert.ok(
+    await p.evaluate(() => {
+      const { cam, man, camera, aimAt } = dbg;
+      aimAt();
+      const e = camera.getWorldDirection(cam.cursorRay);
+      return (
+        Math.abs(cam.yaw - man.yaw) < 0.00001 && Math.abs(Math.cos(cam.yaw - Math.atan2(e.x, e.z)) - 1) < 1e-8
+      );
+    }),
+  );
+  await up(b, true);
+  assert.equal((await step(p, 18)).yaw, turning.yaw);
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.turn), undefined);
+  assert.equal((await step(p)).ammo, 5);
+  // Turn back at full power. Returning to the start stops rotation without lifting.
+  const pan = { id: 36, x: 420, y: 163 };
+  await down(pan);
+  pan.x += 171;
+  await move([pan]);
+  await waitForAim('yaw', turning.yaw, -0.01);
+  const reversed = await step(p, 150);
+  assert.ok(reversed.yaw < turning.yaw - 2 * Math.PI);
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.turn), 'right');
+  const bearing = Math.round((((-reversed.yaw * 180) / Math.PI) % 360) + 360) % 360;
+  assert.ok((await p.textContent('#scopeHeading')).endsWith(String(bearing).padStart(3, '0') + '°'));
+  pan.x -= 171;
+  await move([pan]);
+  await p.waitForFunction(() => {
+    dbg.step(1 / 60);
+    return !document.documentElement.dataset.turn;
+  });
+  const steady = await step(p, 10);
+  assert.equal((await step(p, 15)).yaw, steady.yaw);
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.turn), undefined);
+  const pitch = await p.evaluate(() => dbg.cam.pitch);
+  pan.y += 180;
+  await move([pan]);
+  await waitForAim('pitch', pitch, 0.00001);
+  assert.equal((await step(p, 10)).yaw, steady.yaw);
+  const tilted = await p.evaluate(() => dbg.cam.pitch);
+  assert.ok(tilted > pitch + 0.1);
+  if (cdp) await send('touchCancel', []);
+  else await send('pointercancel', [pan]);
+  await step(p, 8);
+  assert.equal(await p.evaluate(() => dbg.cam.pitch), tilted);
+  // Keep walking during a pinch, even when one of the fingers starts on Fire.
+  const walking = { ...(await center(p, 'stick')), id: 33 },
+    trigger = { ...(await center(p, 'fire')), id: 34 };
+  await down(walking);
+  walking.y -= 42;
+  await move([walking]);
+  await down(trigger, [walking]);
+  const partner = { x: 400, y: trigger.y, id: 35 };
+  await down(partner, [walking, trigger]);
+  partner.x = trigger.x - 44;
+  await move([walking, trigger, partner]);
+  await p.waitForFunction(() => dbg.cam.zoom < 5);
+  assert.ok((await step(p, 4)).input.y > 0.7);
+  await up(trigger);
+  await up(partner);
+  await up(walking, true);
+  const afterPinch = await step(p);
+  assert.equal(afterPinch.ammo, 5);
+  assert.equal(afterPinch.input.y, 0);
+  // Reset to a marked power for the next trigger test.
+  if (afterPinch.zoom > 4) await p.tap('#zoomOut');
+  else if (afterPinch.zoom < 4) await p.tap('#zoomIn');
+  assert.equal((await step(p)).zoom, 4);
+  // Walk, acquire a target with a drag on Fire, then release it to shoot.
+  const left = { ...(await center(p, 'stick')), id: 6 },
+    right = { ...(await center(p, 'fire')), id: 7 };
+  const startYaw = (await step(p)).yaw;
+  await send(cdp ? 'touchStart' : 'pointerdown', [left]);
+  await send(cdp ? 'touchStart' : 'pointerdown', cdp ? [left, right] : [right]);
+  left.y -= 43;
+  right.x -= 55;
+  await send(cdp ? 'touchMove' : 'pointermove', [left, right]);
+  await waitForAim('yaw', startYaw, 0.025);
+  const both = await step(p, 4);
+  assert.ok(both.input.y > 0.7 && both.aim && both.zoom === 4);
+  assert.equal(both.ammo, 5);
+  await send(cdp ? 'touchEnd' : 'pointerup', [right]);
+  const shot = await step(p);
+  assert.equal(shot.ammo, 4);
+  assert.ok(shot.input.y > 0.7);
+  await send(cdp ? 'touchEnd' : 'pointerup', cdp ? [] : [left]);
   await p.tap('#aim');
   assert.equal((await step(p)).aim, false);
   assert.equal(await p.isVisible('#cross svg'), false);
@@ -195,7 +366,28 @@ async function mobile(browser, engine) {
   await p.tap('#recover');
   await p.tap('#drive');
   assert.equal((await step(p)).driving, false);
+  // Repeat with the mirrored layout on a portrait phone. A cancelled
+  // gesture must release the fingers and leave the next trigger usable.
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.tap('#aim');
+  const mirrored = await step(p);
+  const first = { id: 41, x: 130, y: 420 },
+    second = { id: 42, x: 260, y: 420 };
+  await down(first);
+  await down(second, [first]);
+  first.x = 65;
+  second.x = 325;
+  await move([first, second]);
+  await waitPower(mirrored.zoom * 2);
+  if (cdp) await send('touchCancel', []);
+  else await send('pointercancel', [first, second]);
+  assert.equal(await p.evaluate(() => document.documentElement.hasAttribute('data-pinch')), false);
+  assert.equal((await step(p, 5)).ammo, mirrored.ammo);
+  assert.equal(await p.evaluate(() => window.visualViewport.scale), 1);
+  await p.tap('#aim');
+  await p.setViewportSize({ width: 768, height: 1024 });
   await p.evaluate(() => dbg.startRaid());
+  await p.tap('#swap');
   await p.tap('#aim');
   for (const id of ['aim', 'fire', 'reload', 'swap', 'crouch', 'bino', 'zoomIn', 'zoomOut'])
     await center(p, id);

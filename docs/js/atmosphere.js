@@ -4,7 +4,7 @@ import { hash, lerp, smooth } from './terrain.js';
 
 const C = (hex) => new THREE.Color(hex);
 const clouds = C('#c4d1dc'),
-  day = C('#fff0d4'),
+  day = C('#fff5de'),
   amber = C('#ffbd70'),
   blue = C('#81adf8');
 const ambient = C('#c6dffb'),
@@ -12,8 +12,8 @@ const ambient = C('#c6dffb'),
   night = C('#809cd1');
 const earth = C('#bd8b5b'),
   coolEarth = C('#685c66');
-const haze = C('#e4d8bc'),
-  sunset = C('#f3b97e'),
+const haze = C('#d3d8d1'),
+  sunset = C('#ffe0bd'),
   mist = C('#a8b0ad'),
   dark = C('#3c5371');
 
@@ -80,11 +80,11 @@ export function createAtmosphere(scene, sun, renderer) {
       const angle = (Math.PI * (hour - 6)) / 12,
         elevation = Math.sin(angle);
       const daylight = smooth(-0.16, 0.14, elevation);
-      const gold = 1 - smooth(0.16, 0.65, elevation);
+      const gold = 1 - smooth(0.1, 0.56, elevation);
       SUN.set(
-        -0.118 * Math.cos(angle),
-        Math.max(0.105, Math.abs(elevation) * 0.88),
-        Math.cos(angle) + 0.08,
+        0.21 - 0.407 * Math.cos(angle),
+        Math.max(0.105, Math.abs(elevation) * 0.8),
+        1.02 * Math.cos(angle) + 0.06,
       ).normalize();
       weatherLight.value.set(daylight, gold, overcast, fog);
       sun.color
@@ -92,7 +92,7 @@ export function createAtmosphere(scene, sun, renderer) {
         .lerp(amber, gold)
         .lerp(clouds, overcast)
         .lerp(blue, 1 - daylight);
-      sun.intensity = lerp(0.85, 4.2 + gold * 0.55, daylight) * (1 - 0.8 * overcast);
+      sun.intensity = lerp(0.85, 4.42 + gold * 0.92, daylight) * (1 - 0.8 * overcast);
       if (hemi) {
         hemi.color
           .copy(ambient)
@@ -100,16 +100,16 @@ export function createAtmosphere(scene, sun, renderer) {
           .lerp(clouds, overcast)
           .lerp(night, 1 - daylight);
         hemi.groundColor.copy(earth).lerp(coolEarth, Math.max(1 - daylight, overcast * 0.6));
-        hemi.intensity = lerp(1.02, 1.38 + 0.48 * overcast, daylight);
+        hemi.intensity = lerp(1.02, 1.7 + 0.49 * overcast, daylight);
       }
-      scene.environmentIntensity = (0.14 + 0.41 * daylight) * (1 - 0.25 * overcast);
-      renderer.toneMappingExposure = 1.04 + gold * 0.08;
+      scene.environmentIntensity = (0.14 + 0.42 * daylight) * (1 - 0.25 * overcast);
+      renderer.toneMappingExposure = 1.01 + gold * 0.045;
       scene.fog.color
         .copy(haze)
         .lerp(sunset, gold * 0.78)
         .lerp(mist, Math.max(fog, overcast))
         .lerp(dark, 1 - daylight);
-      scene.fog.near = Math.max(6, 35 - 25 * fog - 10 * rainfall);
+      scene.fog.near = Math.max(6, 14 - 8 * fog - 10 * rainfall);
       scene.fog.far = lerp(
         (quality === 'low' ? 248 : quality === 'medium' ? 320 : 410) - 70 * overcast,
         108,

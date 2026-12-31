@@ -74,7 +74,10 @@
       return;
     }
     if (!film.hasAttribute('src')) {
-      film.src = new URL('film/reserve.mp4', document.baseURI).href;
+      // The hosted worker implements Safari's range requests. Standalone
+      // static builds continue to use the adjacent MP4 directly.
+      const hosted = location.hostname.endsWith('.chatgpt.site');
+      film.src = new URL(hosted ? '/api/film.mp4' : 'film/reserve.mp4', document.baseURI).href;
     }
     film.muted = sound !== true;
     reflect();
@@ -137,6 +140,11 @@
   });
   film.onvolumechange = film.onplay = film.onpause = reflect;
   film.onerror = () => {
+    if (film.src.endsWith('/api/film.mp4')) {
+      film.src = new URL('film/reserve.mp4', document.baseURI).href;
+      sync();
+      return;
+    }
     failed = true;
     expand(false);
     film.hidden = watch.hidden = toggle.hidden = speaker.hidden = true;

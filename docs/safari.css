@@ -218,6 +218,7 @@ body:not(.menu) #menu, body:not(.play) #hud, body.paused #hud, body:not(.paused)
   opacity: 0; transition: opacity .24s;
 }
 #msg.on { opacity: 1 }
+body:not(.scoped) #msg.scopeHint, :is([data-pinch],[data-turn]) #msg.scopeHint { opacity: 0 }
 #msg.bad { border-color: #ff6941; color: #ffc0ae }
 #msg.good { border-color: #9ddf9e; color: #cbeac4 }
 #stats { top: var(--top); left: calc(var(--left) + clamp(82px, 17vmin, 136px) + 8px); font: 11px/1.4 var(--mono); background: #101715ed; padding: 8px; margin: 0; z-index: 2 }
@@ -244,6 +245,17 @@ body:not(.menu) #menu, body:not(.play) #hud, body.paused #hud, body:not(.paused)
 }
 #cross::after { transform: rotate(90deg) }
 #cross.hot::before, #cross.hot::after { background: linear-gradient(#ff643e 29%, transparent 29% 71%, #ff643e 71%) }
+/* Mouse aim uses the reticle itself as the cursor, leaving HUD buttons native. */
+[data-mouse] .play:not(.driving) #pad { cursor: none }
+[data-mouse] #cross { left: var(--aim-x); top: var(--aim-y) }
+[data-mouse] #glass {
+  background: radial-gradient(circle 50vmin at var(--aim-x) var(--aim-y), transparent 64%, #35231624 82%, #0a100fd9 89%, #090e0e 90%, #080f0ef2 92%, #0e1614e6 100%);
+}
+[data-mouse] :not(.scoped).play #target {
+  left: clamp(102px, var(--aim-x), 100% - 102px);
+  top: clamp(8px, var(--aim-y) + 23px, 100% - 25px);
+}
+[data-mouse] .play:not(.scoped) #power { left: 50%; top: calc(var(--top) + 52px); transform: translateX(-50%) }
 /* The etched reticle scales with the short edge. Its dot stays pixel-sized. */
 #glass {
   inset: 0; opacity: 0; pointer-events: none;
@@ -284,6 +296,25 @@ body:not(.menu) #menu, body:not(.play) #hud, body.paused #hud, body:not(.paused)
 }
 .scoped #reading :is(#power,#target) {
   position: static; transform: none; background: none; padding: 0; line-height: 1.2;
+}
+#scopeHeading { display: none }
+[data-touch] .scoped #scopeHeading {
+  display: inline-block; position: relative; padding: 0 13px;
+  font: bold 12px/1.2 var(--mono); margin-left: 8px;
+  border-left: 1px solid var(--line); white-space: pre;
+}
+[data-touch] .scoped #scopeHeading::before, [data-touch] .scoped #scopeHeading::after {
+  content: ""; position: absolute; top: 50%; width: 5px; height: 5px;
+  border: solid var(--gold); border-width: 2px 2px 0 0; opacity: .28;
+}
+[data-touch] .scoped #scopeHeading::before { left: 5px; transform: translateY(-50%) rotate(-135deg) }
+[data-touch] .scoped #scopeHeading::after { right: 5px; transform: translateY(-50%) rotate(45deg) }
+[data-touch][data-turn=left] .scoped #scopeHeading::before,
+[data-touch][data-turn=right] .scoped #scopeHeading::after { opacity: 1; filter: drop-shadow(0 0 3px var(--gold)) }
+[data-pinch] .scoped #reading { border-color: var(--gold) }
+[data-pinch] .scoped #reading::after {
+  content: ""; position: absolute; left: 3%; bottom: -5px; width: 94%; height: 3px; border-radius: 3px;
+  background: linear-gradient(to right, var(--gold) var(--power), #101915cc var(--power));
 }
 .scoped #reading #target:not(:empty) {
   margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--line);
@@ -523,3 +554,17 @@ body:has(#menu.watching) #cinema video { object-fit: contain; background: #080a0
   #filmSound { min-width: 44px; padding: 0 }
   #filmSound span { display: none }
 }
+
+/* Two-player room and invitation */
+#together { color:var(--gold); border-color:#ffc35380; white-space:nowrap }
+#duoPanel { background:#131f1c; color:var(--ivory); border:1px solid var(--line); border-radius:14px; padding:clamp(15px,4vw,30px); width:min(430px,93vw); max-height:92dvh; overflow:auto }
+#duoPanel::backdrop { background:#030908a6 }
+#duoPanel header,#inviteRow { display:flex; align-items:center; justify-content:space-between; gap:10px }
+#inviteLink { min-width:0; padding:12px; border-radius:6px; background:var(--glass); color:var(--ivory); border:1px solid var(--line); flex:1 }
+#roomNote { color:var(--gold); font-size:15px }
+#roomStart { width:100%; margin:12px 0 }
+#duoPanel small { display:block; color:var(--muted); font-size:14px }
+#team { top:var(--top); left:50%; transform:translateX(-50%); color:#89e5ff; font-size:14px; padding:0 10px; white-space:nowrap }
+.duo :is(#objective,#heading){ display:none }
+.duo.scoped #team { top:calc(var(--top) + 34px) }
+@media(max-width:620px) { .menuFooter {gap:7px; font-size:13px} .menuFooter button {padding:0 8px} #team {font-size:12px} }

@@ -33,6 +33,7 @@ export function loadExpedition() {
       !count(s.raidCount) ||
       !count(s.ammo) ||
       s.ammo > 5 ||
+      (s.magnumAmmo !== undefined && (!count(s.magnumAmmo) || s.magnumAmmo > 5)) ||
       (s.pin && !validPose([s.pin.x, s.pin.z, 0]))
     )
       return null;
@@ -62,6 +63,7 @@ export function poseSave(man, car, game, raid, gun, animals) {
     hp: man.hp,
     raidCount: Math.max(0, raid.count - Number(raid.active)),
     ammo: gun.mags.rifle,
+    magnumAmmo: gun.mags.magnum,
     down: animals.all.flatMap((a, i) => (a.dead ? [[i, a.dead]] : [])),
   };
 }

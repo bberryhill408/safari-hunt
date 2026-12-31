@@ -100,7 +100,9 @@ const engine = process.argv.includes('--webkit') ? webkit : chromium;
       d.resume();
       d.startRaid();
       ticks(120);
-      check(d.raid.active && d.gun.kind === 'ar15', 'raid');
+      check(d.raid.active && d.gun.kind === 'magnum', 'raid retains sidearm');
+      tap('Digit2');
+      check(d.gun.kind === 'ar15', 'optional raid AR');
       const aim = () =>
         document
           .getElementById('aim')
@@ -117,7 +119,7 @@ const engine = process.argv.includes('--webkit') ? webkit : chromium;
       d.pause();
       d.resume();
       ticks(100);
-      check(!d.raid.active && d.gun.kind === 'rifle', 'rifle restored');
+      check(!d.raid.active && d.gun.kind === 'magnum', 'sidearm restored');
       const points = d.score;
       d.pause();
       d.quit();

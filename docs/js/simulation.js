@@ -24,37 +24,65 @@ export function angleDelta(target, current) {
   return Math.atan2(Math.sin(target - current), Math.cos(target - current));
 }
 
-// Save the previous completed tick's transforms. Rendering never feeds interpolated
-// transforms back into hit tests, physics or the next simulation tick.
-export function interpolator(objects) {
-  const slots = objects.map((o) => ({
+// Blend transforms only for presentation. Physics always starts from the
+// completed tick. Add joint poses only for detailed wildlife in the sight.
+export function interpolator(objects, animals = []) {
+  const track = (o) => ({
     o,
     parent: o.parent,
     prev: o.position.clone(),
     next: o.position.clone(),
     q0: o.quaternion.clone(),
     q1: o.quaternion.clone(),
-  }));
+    fov: null,
+    restoreFov: null,
+  });
+  const slots = objects.map(track);
+  const poses = new WeakMap();
   return {
-    before() {
+    before(scoped = false) {
+      slots.length = objects.length;
+      if (scoped)
+        for (const a of animals) {
+          if (!a.near || !a.root.visible) continue;
+          let pose = poses.get(a);
+          if (!pose) {
+            pose = [a.tilt, ...a.bones].map(track);
+            poses.set(a, pose);
+          }
+          slots.push(...pose);
+        }
       for (const s of slots) {
+        if (s.o.isPerspectiveCamera) s.fov = scoped ? s.o.fov : null;
         s.parent = s.o.parent;
         s.prev.copy(s.o.position);
         s.q0.copy(s.o.quaternion);
       }
     },
     render(alpha, draw) {
-      for (const { o, parent, prev, next, q0, q1 } of slots) {
+      for (const s of slots) {
+        const { o, parent, prev, next, q0, q1 } = s;
         next.copy(o.position);
         q1.copy(o.quaternion);
         if (parent !== o.parent || prev.distanceToSquared(next) > 5) continue;
+        if (s.fov !== null && s.fov !== o.fov && !o.view?.enabled) {
+          s.restoreFov = o.fov;
+          o.fov = s.fov * (o.fov / s.fov) ** alpha;
+          o.updateProjectionMatrix();
+        }
         o.position.lerpVectors(prev, next, alpha);
         o.quaternion.slerpQuaternions(q0, q1, alpha);
       }
       try {
-        draw();
+        return draw();
       } finally {
-        for (const { o, next, q1 } of slots) {
+        for (const s of slots) {
+          const { o, next, q1 } = s;
+          if (s.restoreFov !== null) {
+            o.fov = s.restoreFov;
+            s.restoreFov = null;
+            o.updateProjectionMatrix();
+          }
           o.position.copy(next);
           o.quaternion.copy(q1);
         }

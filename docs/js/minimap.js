@@ -95,6 +95,17 @@ export function createMinimap(mc, game, car, cam, animals, raid, trial, atlas) {
       mg.fillRect(x - 7, y - 7, 14, 14);
     }
 
+    if (game.partner) {
+      const [x, y] = to(game.partner.x, game.partner.z);
+      const scale = Math.max(1, Math.hypot(x - 110, y - 110) / 100);
+      mg.beginPath();
+      mg.arc(110 + (x - 110) / scale, 110 + (y - 110) / scale, 7, 0, Math.PI * 2);
+      mg.fillStyle = '#58dcff';
+      mg.fill();
+      mg.lineWidth = 2;
+      mg.strokeStyle = '#fff';
+      mg.stroke();
+    }
     const pin = trial.gate || atlas.pin;
     if (pin) {
       let [x, y] = to(pin.x, pin.z);

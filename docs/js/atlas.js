@@ -130,6 +130,7 @@ export function createAtlas(game, car, cam, resume, trial) {
     }
     for (const l of LANDMARKS) point(l, visited.has(l.name) ? gold : '#fff3da', 4, l.name);
     if (!game.driving) point(car.p, '#8ad59a', 6);
+    if (game.partner) point(game.partner, '#58dcff', 7, 'Partner');
     if (trial.gate) point(trial.gate, gold, 7, 'Next gate');
     if (pin) point(pin, '#ff8053', 7, 'Waypoint');
     ctx.translate(a(game.focus.x), b(game.focus.z));

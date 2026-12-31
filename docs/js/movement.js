@@ -40,8 +40,17 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
     man.speed = Math.hypot(man.vx, man.vz);
     if (man.speed > 0.04) man.dir = Math.atan2(man.vx, man.vz);
     man.shotT = Math.max(0, (man.shotT || 0) - dt);
-    const face = scope || gun.fire || man.shotT > 0 ? cam.yaw : mag > 0.1 ? a : man.yaw;
-    man.yaw = turn(man.yaw, face, dt * 12);
+    const face =
+      scope || gun.fire || man.shotT > 0
+        ? input.cursor
+          ? (cam.aimYaw ?? cam.yaw)
+          : cam.yaw
+        : mag > 0.1
+          ? a
+          : man.yaw;
+    // The touch scope, rifle and walking axes turn together, including
+    // the first frame after a wide swipe and before a release-to-fire shot.
+    man.yaw = input.touch && cam.lens === 'rifle' ? cam.yaw : turn(man.yaw, face, dt * 12);
     if (man.speed > 0.04) {
       man.p.x += man.vx * dt;
       man.p.z += man.vz * dt;
@@ -58,6 +67,14 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
 
   function poseHunter(dt, mode, clock) {
     pack.visible = !game.driving;
+    hunter.slung.visible = !game.driving && !game.explorer && gun.kind !== 'rifle';
+    const pitch = input.cursor ? (cam.aimPitch ?? cam.pitch) : cam.pitch;
+    const W = hunter.gun,
+      revolver = gun.kind === 'magnum';
+    if (W.cycle && revolver)
+      W.cycle.rotation.z = ((5 - gun.ammo - clamp((gun.wait - 0.38) / 0.14, 0, 1)) * Math.PI * 2) / 5;
+    if (W.cycle && gun.kind === 'rifle')
+      W.cycle.rotation.x = -0.95 * Math.sin(Math.PI * clamp((gun.wait - 0.18) / 0.48, 0, 1));
     const L = hunter.legs,
       sit = game.driving;
     hunter.arms.visible = true;
@@ -107,21 +124,22 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
       A = hunter.arms.rotation;
     A.x = lerp(
       A.x,
-      (up ? cam.pitch - (gun.aim ? 0.03 : 0.06) - cam.kick * 2 : 0.62 + Math.sin(f * 2) * 0.05 * amp) +
+      (up ? pitch - (gun.aim ? 0.03 : 0.06) - cam.kick * 2 : 0.62 + Math.sin(f * 2) * 0.05 * amp) +
         idle -
         0.46 * reloadPose,
       k,
     );
     A.y = lerp(A.y, (up ? 0.02 : 0.55) - reloadPose * 0.33, k);
     A.z = lerp(A.z, 0.8 * reloadPose, k);
-    hunter.gun.position.z = 0.27 - cam.kick * 1.6 - reloadPose * 0.09;
+    hunter.gun.position.z =
+      (revolver ? 0.34 : gun.kind === 'rifle' ? 0.235 : 0.27) - cam.kick * 1.6 - reloadPose * 0.09;
     hunter.body.rotation.z = damp(
       hunter.body.rotation.z,
       -(man.vx * Math.cos(man.yaw) - man.vz * Math.sin(man.yaw)) * 0.025,
       9,
       dt,
     );
-    hunter.head.rotation.x = lerp(hunter.head.rotation.x, up ? cam.pitch * 0.6 : 0, k);
+    hunter.head.rotation.x = lerp(hunter.head.rotation.x, up ? pitch * 0.6 : 0, k);
     hunter.head.rotation.y = up ? 0 : clamp(turn(0, cam.yaw - man.yaw, 9), -0.7, 0.7);
     hunter.solve();
   }

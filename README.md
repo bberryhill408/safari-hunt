@@ -8,9 +8,19 @@ Drive the tracks of the Mara Reserve, photograph 17 species or head out on a hun
 
 The film pairs an original orchestral score with [wildlife recordings and sound effects](docs/credits.html#soundtrack). Film audio stops when you start playing. Game volume is separate. Reduced motion and supported data-saving preferences start on the poster. Press Play to opt in.
 
+## Play with a friend
+
+[Open Safari Hunt](https://safari-hunt-mara-duo.bberryhill408.chatgpt.site). Choose **Play together → Create room → Copy link**, send the invitation to one friend, then choose **Enter reserve**. Your friend opens that exact link and taps **Join safari**. Keep the host game open. Anyone with the invitation can take the second seat while it is free.
+
+Each player has a truck and a blue marker for their partner. Wildlife, hits, time and weather are shared. Points and journals are individual. Shared hunts leave the solo checkpoint intact and have no raids, player damage or team score. The host runs the wildlife simulation, so pausing or backgrounding the host can stop the animals. Use **Pause → Leave safari** to end a session. A room expires after two minutes without host updates. A disconnected guest's seat is released after 30 seconds.
+
+[Compare the phone views](review/graphics/iphone.md) or [see the desktop comparison](review/graphics/README.md). On phones, Auto starts on Medium with a compact reflection of the riverbank. It keeps the image sharp at a steady 30 fps. Sustained drops below 27 fps reduce resolution first, then scenery detail. High and Ultra use larger reflections.
+
 ## Play locally
 
-From the repository root, start a local server.
+For two players, run `node tools/duo.mjs` with Node 24. The local server uses an in-memory SQLite database on port 8090. For another device on a trusted local network, run `HOST=0.0.0.0 node tools/duo.mjs`. On a static-only host, use the hosted game link above for shared rooms. The public deployment routes `/api/rooms` to `server/rooms.js` with a D1 binding named `DB` and the migration in `drizzle/`.
+
+For solo play, start a static server from the repository root.
 
 ```sh
 python3 tools/serve.py
@@ -24,7 +34,7 @@ Open [localhost:8090](http://127.0.0.1:8090/). For a phone on a trusted local ne
 - **Explorer** replaces hunting with photography and removes enemy attacks. Try the binoculars near a herd, then use the camera when the species name appears. The journal keeps your latest photograph of each species. Select a thumbnail to download it.
 - **Safari** adds tracking, hunting and poacher raids. Crouch near prints to identify their direction and age. Your first raid follows seven successful hunts. You can switch weapons during the raid. Losing all health ends that expedition.
 
-Safari and Explorer share a checkpoint. The game saves it every five seconds and on pause. Continue restores the expedition, positions, score, journal, health, rifle ammunition and time of day. The truck resumes at rest, wildlife positions can change and unfinished raids restart. Ridge Run has independent records. Photos, settings and records stay in the current browser's local storage on this site.
+Safari and Explorer share a checkpoint. The game saves it every five seconds and on pause. Continue restores the expedition, positions, score, journal, health, ammunition for both hunting weapons and time of day. The truck resumes at rest, wildlife positions can change and unfinished raids restart. Ridge Run has independent records. Photos, settings and records stay in the current browser's local storage on this site.
 
 ![Ridge Run with landscape touch controls](review/ridge-run.jpg)
 
@@ -33,9 +43,9 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | Action | Desktop | Touch, default layout |
 | --- | --- | --- |
 | Walk or sprint | WASD or arrows, hold left Shift to sprint | Drag on the left, push to the rim to sprint |
-| Look | Mouse | Swipe on the right |
-| Aim, shoot or take a photo | Right mouse, left mouse | Drag from the sight to aim, tap fire or shutter |
-| Zoom, binoculars | Wheel while aiming, B | + / − while aiming, binoculars button |
+| Look | On foot, hold Space or the middle mouse button and move the mouse. Move the mouse while driving. | Swipe on the right |
+| Aim, shoot or take a photo | Point at the target, right-click for the scope, left-click to fire or take a photo | Drag from the sight to aim. Tap Fire or drag it and release to shoot. |
+| Zoom, binoculars | Wheel while aiming, B | Pinch in the rifle scope or tap + / −. Tap the binoculars icon for binoculars. |
 | Crouch, reload, switch shoulder | C or Ctrl, R, Q | Crouch and reload buttons |
 | Enter or exit a stopped truck | E | Drive or Get out |
 | Accelerate, steer, brake | W, A/D, S | Gas, slide the steering control, Brake |
@@ -46,9 +56,15 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | Raid weapons | F or 1/2 | Weapon button |
 | Map, pause and journal | M, Esc or J | Tap the minimap, pause or book |
 
-The rifle has a 3×–8× scope. The AR-15 sight runs from 1.5× to 3× and binoculars reach 10×. Each remembers its last setting for the expedition. The dot turns red over a target. Crouching steadies the view after a shot.
+You carry a .500 Magnum. Raising the sight switches to a Marlin .45-70 lever action with a 1×–35× scope that starts at 3×. Lowering it brings back the revolver. Each keeps its own ammunition and reload timer. The AR-15 sight runs from 1.5× to 3× and binoculars reach 10×. Each remembers its last setting for the expedition. The dot turns red over a target. Crouching steadies the view after a shot.
 
-On touchscreens, drag from the sight button to line up a shot in one gesture. **Settings → Touch aim assist** gives a brief nudge toward a visible target when you raise the sight. Move your thumb to take over. Use **Aiming speed** to adjust precision independently of free look.
+On a phone, tap the sight or start dragging from it. The center dot stays fixed as you turn the rifle. Keep your movement thumb on the stick and use the rest of the view to aim.
+
+- Spread two fingers on the scope to zoom in. Pinch together to widen the view. Lifting one finger lets the other resume aiming. A pinch that starts on Fire cancels that shot.
+- Nudge the dot with a short drag. To track a moving animal, drag in its direction and hold. Ease your thumb toward its starting point to slow down. Diagonal drags follow slopes. Pull farther for a continuous 360° turn, even at 35×. Lift your thumb or return it to the starting point to stop.
+- To take a shot, tap Fire or drag from it and release.
+
+**Settings → Touch aim assist** gives a brief nudge toward a visible target when you raise the sight. Move your thumb to take over. Use **Aiming speed** to adjust precision independently of free look.
 
 The map pauses play. Drag to pan, tap to place a waypoint, and use Locate to find the truck or ranger. The field guide lists current key bindings and standard gamepad controls. Settings include remapping, mirrored touch controls, button size, steering response, camera motion, sound and graphics. During play, pause and use Settings → Set time of day to try a night drive.
 
@@ -66,11 +82,16 @@ npm install --prefix "$tools_dir" playwright
 export NODE_PATH="$tools_dir/node_modules"
 node tests/cinema.cjs
 node tests/controls.cjs
+node tests/tracking.cjs
+node tests/distance.cjs
+node tests/duo.cjs
 node tests/expedition.cjs
 node tests/expedition.cjs --webkit
 ```
 
 Set `GAME_URL` to change the local server URL. Use `CHROMIUM_PATH` or `WEBKIT_PATH` to override Playwright's browser executables. The cinema test checks the opening independently of the 3D engine. The other browser tests load `?debug&manual` to advance fixed ticks and render selected frames. The normal game uses requestAnimationFrame. See the [test notes and device checklist](review/README.md).
+
+The two-client test starts its own server and checks the invitation, movement, shared animals, a guest hit, vehicles, departure and solo checkpoint isolation. `node tests/views.cjs` captures desktop views to a temporary directory. `node tests/mobile-views.cjs` records the WebKit touch layout on Auto, and `--low` checks the fallback manually.
 
 ## Where to tune the game
 

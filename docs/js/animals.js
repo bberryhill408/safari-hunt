@@ -29,6 +29,8 @@ const GRAZE = {
   ostrich: 1.2,
   cheetah: 0.1,
 };
+const walkOffsets = [0, 0.5, 0.25, 0.75];
+const runOffsets = [0, 0.1, 0.49, 0.59];
 class Animal {
   constructor(kind, herd, i, scene) {
     this.kind = kind;
@@ -69,8 +71,8 @@ class Animal {
       this.p.z = h.z;
       this.p.x = riverX(h.z) + rr(-4, 4);
     }
-    collide(this.p, 0.5);
-    this.yaw = rr(0, 6.28);
+    collide(this.p, Math.max(0.5, this.radius * this.scale * 0.82));
+    this.root.rotation.y = this.yaw = rr(0, 6.28);
     this.hp = this.spec.hp;
     this.state = 'idle';
     this.t = rr(0, 5);
@@ -101,6 +103,18 @@ class Animal {
       this.mesh.geometry = this.model.geos[near ? 'near' : 'far'];
     }
   }
+  // At 35×, promoting every animal within range would also rebuild
+  // the entire herd behind the camera. Both players use their own view.
+  detailForView(g, d) {
+    const along = (this.p.x - g.focus.x) * g.aimX + (this.p.z - g.focus.z) * g.aimZ;
+    const looking = g.zoom && along > d * (g.zoom > 8 ? 0.974 : 0.85);
+    // A running animal must not pop out of the lens at the ordinary 260 m
+    // cull distance while the terrain behind it is still in clear view.
+    this.root.visible = this.dead < 25 && (d < 260 || (!!looking && d < g.sightRange));
+    const focused = looking && this.root.visible;
+    this.detail(d < (this.near ? 30 : 27) * (focused ? Math.max(2.2, g.zoom) : 1));
+    return focused;
+  }
   set(s, t = 0) {
     this.state = s;
     this.t = t;
@@ -120,11 +134,8 @@ class Animal {
       dx = foe.x - p.x,
       dz = foe.z - p.z,
       d = Math.hypot(dx, dz);
-    this.root.visible = d < 260;
     this.mesh.castShadow = d < 45;
-    // Only raise distant detail in the direction being viewed.
-    const inSight = g.zoom && this.root.visible && dx * g.aimX + dz * g.aimZ < -0.85 * d;
-    this.detail(d < (this.near ? 30 : 27) * (inSight ? Math.max(2.2, g.zoom) : 1));
+    const inSight = this.detailForView(g, d);
     if (this.dead) {
       this.dead += dt;
       const k = Math.min(1, this.dead / 0.55);
@@ -139,23 +150,25 @@ class Animal {
       if (this.dead > 40 && Math.hypot(this.herd.x - foe.x, this.herd.z - foe.z) > 130) this.place();
       return;
     }
-    // Far animals stay dormant.
-    if (d > 250 && !inSight && this.state === 'idle') return;
-    // Distant herds graze at a reduced rate. Always wake immediately on approach.
+    // An idle animal can still be travelling to a grazing spot. Only batch
+    // stationary timers, never a moving herd's steps or a turn after waking.
+    const elephant = this.kind === 'elephant';
+    if (!this.root.visible && this.state === 'idle' && !this.goal && !this.speed) return;
+    const resting = this.state === 'idle' && !this.goal && this.speed === 0 && !this.gait && !elephant;
     this.pending += dt;
-    if (!inSight && d > 85 && this.state === 'idle' && this.pending < (d > 150 ? 0.2 : 0.08)) return;
-    dt = this.pending;
+    if (!inSight && d > 85 && resting && this.pending < (d > 150 ? 0.2 : 0.08)) return;
+    const elapsed = this.pending;
     this.pending = 0;
-    this.age += dt;
-    this.avoid -= dt;
-    if ((this.sense -= dt) <= 0) {
+    this.age += elapsed;
+    this.avoid -= elapsed;
+    if ((this.sense -= elapsed) <= 0) {
       this.sense = 0.32 * this.temper;
       this.clear = d < 3 || (d < 65 && boom(p, dx / d, dz / d, d) > d - 0.6);
     }
-    this.cool -= dt;
-    this.t -= dt;
-    this.lunge = Math.max(0, this.lunge - dt * 3);
-    this.anger = Math.max(0, this.anger - dt);
+    this.cool -= elapsed;
+    this.t -= elapsed;
+    this.lunge = Math.max(0, this.lunge - elapsed * 3);
+    this.anger = Math.max(0, this.anger - elapsed);
     const croc = this.kind === 'crocodile',
       rd = croc ? riverDist(p.x, p.z) : 99,
       onFoot = !g.driving;
@@ -262,11 +275,9 @@ class Animal {
       } else if (s.ram && g.driving && d < s.charge * 0.55) this.herd.attack(g, this);
     }
 
-    if (this.avoid > 0) dir += this.detour;
-    this.yaw = turn(this.yaw, dir, tr * dt * (want > 0 || this.state === 'warn' ? 1 : 0));
-    this.speed += Math.max(-14 * dt, Math.min(12 * dt, want - this.speed));
-    let nx = Math.sin(this.yaw) * this.speed,
-      nz = Math.cos(this.yaw) * this.speed;
+    if (this.avoid > 0 && want) dir = this.detour;
+    let separateX = 0,
+      separateZ = 0;
     for (const o of this.herd.list)
       if (o !== this && !o.dead) {
         const ox = p.x - o.p.x,
@@ -276,30 +287,61 @@ class Animal {
         if (q < min * min && q > 0.0001) {
           const l = Math.sqrt(q),
             f = (min - l) * 2.5;
-          nx += (ox / l) * f;
-          nz += (oz / l) * f;
+          separateX += (ox / l) * f;
+          separateZ += (oz / l) * f;
         }
       }
-    p.x += nx * dt;
-    p.z += nz * dt;
+    // Avoidance changes the desired heading. Adding separation directly to
+    // position could drag a stationary grazer backwards faster than it walks.
+    if (separateX || separateZ) {
+      const x = Math.sin(dir) * want + separateX,
+        z = Math.cos(dir) * want + separateZ;
+      dir = Math.atan2(x, z);
+      want = Math.min(Math.max(want, s.walk), Math.hypot(x, z));
+    }
+    if (elephant) tr = want > s.walk ? 2 : 1.5;
+    this.yaw = turn(this.yaw, dir, tr * dt * (want > 0 || this.state === 'warn' ? 1 : 0));
+    want *= Math.max(0, Math.cos(dir - this.yaw));
+    this.speed += Math.max(-14 * dt, Math.min(12 * dt, want - this.speed));
+    const prevX = p.x,
+      prevZ = p.z,
+      fx = Math.sin(this.yaw),
+      fz = Math.cos(this.yaw);
+    p.x += fx * this.speed * dt;
+    p.z += fz * this.speed * dt;
     // Keep bodies from passing through the hunter.
     const gap = this.model.length * 0.36 * this.scale + 0.3;
     if (onFoot && !g.over && d < gap && d > 0.01) {
       p.x -= (dx / d) * (gap - d);
       p.z -= (dz / d) * (gap - d);
     }
-    if (collide(p, this.radius * this.scale * 0.82) && this.avoid <= 0 && want > 0.1) {
-      this.avoid = 0.72;
-      this.detour = this.temper > 1 ? 1.3 : -1.3;
-      if (this.state === 'idle') {
-        this.goal = null;
-        this.t = 1;
+    const blocked = collide(p, this.radius * this.scale * 0.82);
+    if (blocked) {
+      const dx = p.x - prevX,
+        dz = p.z - prevZ;
+      // A wall can redirect a step almost perpendicular to the animal.
+      // Face a clear tangent first instead of skating sideways along it.
+      if (this.avoid <= 0 && want > 0.1) {
+        const side = dx * fz - dz * fx;
+        this.avoid = 0.85;
+        this.detour = this.yaw + (Math.abs(side) > 0.0001 ? Math.sign(side) : this.temper > 1 ? 1 : -1) * 1.7;
+      }
+      if (dx * fx + dz * fz < 0.96 * Math.hypot(dx, dz)) {
+        p.x = prevX;
+        p.z = prevZ;
       }
     }
+    // Animate the ground actually covered, including shortened steps when
+    // squeezed against cover. Never cycle the feet while stopped at a rock.
+    if (blocked && dt > 0) {
+      const distance = Math.hypot(p.x - prevX, p.z - prevZ);
+      this.speed = Math.min(s.run, distance / dt);
+    }
+    if (this.speed < 1e-6) this.speed = 0;
 
     const L = this.model.length * 0.35,
-      sx = Math.sin(this.yaw) * L,
-      sz = Math.cos(this.yaw) * L,
+      sx = fx * L,
+      sz = fz * L,
       gy = ground(p.x, p.z),
       swim =
         this.kind === 'hippo'
@@ -324,21 +366,14 @@ class Animal {
     const v = this.speed,
       m = this.model,
       leg = m.joints[1][1] * this.scale,
-      run = v > this.spec.walk * 2.4,
       T = this.age + this.fallSeed();
-    this.phase += dt * (run ? 5 + (v * 0.75) / Math.sqrt(leg) : (v * 2.3) / Math.max(leg, 0.35));
-    const f = this.phase;
-    this.gait = lerp(this.gait || 0, v < 0.1 ? 0 : run ? 0.72 : 0.4, Math.min(1, dt * 6));
-    const amp = this.gait,
-      pose = (i, q, back) => {
-        // Stride around vertical while moving, and settle into the sculpted stance at rest.
-        const s = Math.sin(q),
-          up = Math.max(0, Math.cos(q)),
-          k = Math.min(1, amp * 3);
-        this.legs[i].rotation.x = s * amp * -1 - m.rest[i] * k;
-        this.shins[i].rotation.x = up * amp * (back ? 1.15 : 1.35);
-      };
+    if (this.kind === 'elephant') {
+      this.elephantGait(dt, leg, T);
+      return;
+    }
     if (croc) {
+      this.phase += dt * v * 2.1;
+      const f = this.phase;
       const w = Math.min(1, v * 0.5);
       this.root.rotation.y += Math.sin(f) * 0.07 * w;
       this.tail.rotation.y = Math.sin(f - 1.2) * (0.12 + 0.3 * w) + Math.sin(T * 0.7) * 0.05;
@@ -346,25 +381,33 @@ class Animal {
       this.head.rotation.x = this.state === 'attack' ? -0.12 - this.lunge * 0.3 : 0;
       return;
     }
-    if (m.biped) {
-      pose(0, f, false);
-      pose(1, f + Math.PI, false);
-    } else if (run) {
-      pose(0, f, false);
-      pose(1, f + 0.5, false);
-      pose(2, f + 2.7, true);
-      pose(3, f + 3.2, true);
-    } else {
-      pose(0, f, false);
-      pose(1, f + Math.PI, false);
-      pose(2, f + Math.PI * 1.35, true);
-      pose(3, f + Math.PI * 0.35, true);
+    // Advance a stride by distance, not by the elapsed animation time.
+    // During stance a hoof moves back at ground speed. During recovery
+    // the lower leg folds and the hoof swings forward to meet the ground.
+    const pace = Math.min(1, Math.max(0, (v - this.spec.walk) / (this.spec.run - this.spec.walk)));
+    const gallop = pace * pace * (3 - 2 * pace);
+    const stride = lerp(1.23, Math.max(3.4, this.spec.run / (3.25 * leg)), gallop);
+    const duty = Math.min(lerp(0.61, 0.29, gallop), 1.04 / stride);
+    this.phase += (Math.PI * 2 * v * dt) / (stride * leg);
+    const f = this.phase;
+    this.gait = lerp(this.gait, Math.min(1, v / 0.4), Math.min(1, dt * 13));
+    if (this.gait < 0.001) this.gait = 0;
+    for (let i = 0; i < (m.biped ? 2 : 4); i++) {
+      const rear = i >= 2;
+      const offset = m.biped ? i * 0.5 : lerp(walkOffsets[i], runOffsets[i], gallop);
+      const phase = (f / (2 * Math.PI) + offset) % 1;
+      const swing = Math.max(0, (phase - duty) / (1 - duty));
+      const sweep = phase < duty ? 0.5 - phase / duty : swing * swing * (3 - 2 * swing) - 0.5;
+      const bend = Math.sin(Math.PI * swing) * (0.53 + 0.54 * gallop);
+      // Rest angles describe the *forward* offset of the sculpted leg.
+      // A positive X rotation on a hanging leg moves the foot back.
+      this.legs[i].rotation.x =
+        (m.rest[i] - Math.asin(stride * duty * sweep) - bend * (rear ? 0.46 : 0.34)) * this.gait;
+      this.shins[i].rotation.x = bend * this.gait;
     }
-    this.tilt.position.y = run
-      ? Math.abs(Math.sin(f)) * 0.1 * leg
-      : Math.sin(f * 2) * 0.008 * leg * Math.min(1, amp * 3);
-    if (run) this.tilt.rotation.x += Math.sin(f + 1.2) * 0.05;
-    this.tail.rotation.x = run ? 0.35 : 0;
+    this.tilt.position.y = leg * this.gait * (-0.028 + Math.sin(2 * f) * (0.012 + 0.045 * gallop));
+    this.tilt.rotation.x += Math.sin(f + 1.2) * 0.05 * gallop;
+    this.tail.rotation.x = gallop * 0.35;
     this.tail.rotation.y = Math.sin(T * 1.7) * 0.25 * (Math.sin(T * 0.37) > 0 ? 1 : 0.2);
     const eat = v < 0.15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0;
     this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
@@ -382,11 +425,34 @@ class Animal {
     }
     this.head.rotation.x =
       this.graze * (GRAZE[this.kind] ?? 0.5) +
-      Math.sin(f * (run ? 1 : 0.5)) * 0.05 * Math.min(1, v) +
+      Math.sin(f) * (0.02 + 0.03 * gallop) * Math.min(1, v) +
       Math.sin(T * 1.1) * 0.015 +
       (this.state === 'attack' ? 0.1 - this.lunge * 0.4 : 0);
     if (!eat && v < 0.1) this.head.rotation.y = Math.sin(T * 0.6) * 0.35;
     else this.head.rotation.y *= 0.9;
+  }
+  // Elephants keep a four-beat gait even at speed. Advance phase by distance
+  // and sweep each planted foot backwards at the body's forward speed.
+  elephantGait(dt, leg, time) {
+    const pace = Math.min(1, this.speed / this.spec.run);
+    const stride = lerp(0.8, 2.3, pace);
+    const duty = lerp(0.65, 0.4, pace);
+    // The skinned foot pads start about 8 cm above the model origin.
+    const reach = leg - 0.08 * this.scale;
+    this.phase += (Math.PI * 2 * this.speed * dt) / (stride * reach);
+    this.gait = lerp(this.gait, Math.min(1, this.speed / 0.4), Math.min(1, dt * 10));
+    for (let i = 0; i < 4; i++) {
+      const phase = (this.phase / (Math.PI * 2) + (i % 2) * 0.5 + (i >= 2 ? 0.25 : 0)) % 1;
+      const swing = Math.max(0, (phase - duty) / (1 - duty));
+      const sweep = phase < duty ? 0.5 - phase / duty : swing * swing * (3 - 2 * swing) - 0.5;
+      const bend = Math.sin(Math.PI * swing) * (0.4 + pace * 0.2);
+      this.legs[i].rotation.x =
+        (this.model.rest[i] - Math.asin(stride * duty * sweep) - bend * 0.35) * this.gait;
+      this.shins[i].rotation.x = bend * this.gait;
+    }
+    this.tilt.position.y = -leg * (0.025 + Math.cos(2 * this.phase) * 0.009) * this.gait;
+    this.tail.rotation.y = Math.sin(time * 1.7) * 0.16;
+    this.head.rotation.x = Math.sin(2 * this.phase) * 0.025 * this.gait + Math.sin(time * 1.1) * 0.012;
   }
   fallSeed() {
     return this.scale * 90;
