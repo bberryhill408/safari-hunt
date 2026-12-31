@@ -48,7 +48,9 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
         : mag > 0.1
           ? a
           : man.yaw;
-    man.yaw = turn(man.yaw, face, dt * 12);
+    // The touch scope, rifle and walking axes turn together, including
+    // the first frame after a wide swipe and before a release-to-fire shot.
+    man.yaw = input.touch && cam.lens === 'rifle' ? cam.yaw : turn(man.yaw, face, dt * 12);
     if (man.speed > 0.04) {
       man.p.x += man.vx * dt;
       man.p.z += man.vz * dt;

@@ -45,7 +45,7 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | Walk or sprint | WASD or arrows, hold left Shift to sprint | Drag on the left, push to the rim to sprint |
 | Look | On foot, hold Space or the middle mouse button and move the mouse. Move the mouse while driving. | Swipe on the right |
 | Aim, shoot or take a photo | Point at the target, right-click for the scope, left-click to fire or take a photo | Drag from the sight to aim. Tap Fire or drag it and release to shoot. |
-| Zoom, binoculars | Wheel while aiming, B | + / − while aiming, binoculars button |
+| Zoom, binoculars | Wheel while aiming, B | Pinch in the rifle scope or tap + / −. Tap the binoculars icon for binoculars. |
 | Crouch, reload, switch shoulder | C or Ctrl, R, Q | Crouch and reload buttons |
 | Enter or exit a stopped truck | E | Drive or Get out |
 | Accelerate, steer, brake | W, A/D, S | Gas, slide the steering control, Brake |
@@ -56,9 +56,15 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | Raid weapons | F or 1/2 | Weapon button |
 | Map, pause and journal | M, Esc or J | Tap the minimap, pause or book |
 
-You carry a .500 Magnum. Raising the sight switches to a Marlin .45-70 lever action with a 3×–8× scope. Lowering it brings back the revolver. Each keeps its own ammunition and reload timer. The AR-15 sight runs from 1.5× to 3× and binoculars reach 10×. Each remembers its last setting for the expedition. The dot turns red over a target. Crouching steadies the view after a shot.
+You carry a .500 Magnum. Raising the sight switches to a Marlin .45-70 lever action with a 1×–35× scope that starts at 3×. Lowering it brings back the revolver. Each keeps its own ammunition and reload timer. The AR-15 sight runs from 1.5× to 3× and binoculars reach 10×. Each remembers its last setting for the expedition. The dot turns red over a target. Crouching steadies the view after a shot.
 
-On touchscreens, drag from the sight button to line up a shot in one gesture. **Settings → Touch aim assist** gives a brief nudge toward a visible target when you raise the sight. Move your thumb to take over. Use **Aiming speed** to adjust precision independently of free look.
+On a phone, tap the sight or start dragging from it. The center dot stays fixed as you turn the rifle. Keep your movement thumb on the stick and use the rest of the view to aim.
+
+- Spread two fingers on the scope to zoom in. Pinch together to widen the view. Lifting one finger lets the other resume aiming. A pinch that starts on Fire cancels that shot.
+- Make short drags for precision. Drag farther sideways and hold to keep turning, even at 35×. Follow the bearing at the top of the scope. Hold a long vertical drag to look uphill or downhill. Lift your thumb or slide it back to stop.
+- To take a shot, tap Fire or drag from it and release.
+
+**Settings → Touch aim assist** gives a brief nudge toward a visible target when you raise the sight. Move your thumb to take over. Use **Aiming speed** to adjust precision independently of free look.
 
 The map pauses play. Drag to pan, tap to place a waypoint, and use Locate to find the truck or ranger. The field guide lists current key bindings and standard gamepad controls. Settings include remapping, mirrored touch controls, button size, steering response, camera motion, sound and graphics. During play, pause and use Settings → Set time of day to try a night drive.
 

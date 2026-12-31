@@ -282,6 +282,14 @@ const controls = createControls({
   mode: () => mode,
   driving: () => game.driving,
   isAiming: () => gun.aim || gun.optics,
+  scoped: () => cam.lens === 'rifle',
+  dragScope: (x, y) => cam.dragScope(x, y, Math.min(innerWidth, innerHeight)),
+  turnScope: (yaw, pitch) => cam.rotate(yaw, pitch),
+  scopePower: () => cam.zoom,
+  magnify(power) {
+    cam.setZoom(power);
+    updatePower();
+  },
   automatic: () => gun.kind === 'ar15' && !gun.optics,
   look: (dx, dy) => cam.look(dx, dy),
   aim(on) {
@@ -345,7 +353,8 @@ const drawMap = createMinimap($('map'), game, car, cam, animals, raid, trial, at
 let mapT = 0;
 const sight = createSight(camera, animals, raid),
   ray = sight.ray;
-const aimAt = (cursor = input.cursor) => sight.aimAt(0.11, cursor);
+// Keep the small hit tolerance from covering a large part of the view at 35×.
+const aimAt = (cursor = input.cursor) => sight.aimAt(0.11 * Math.min(1, 8 / cam.zoom), cursor);
 const motion = interpolator([
   truck.root,
   hunter.root,
@@ -722,7 +731,8 @@ function capturePhoto() {
   photoPending = null;
 }
 
-let sayT;
+let sayT,
+  scopeHinted = false;
 function say(t, cls = '') {
   const m = $('msg');
   m.textContent = t;
@@ -742,9 +752,15 @@ function hud() {
         ? 'Reloading'
         : `${gun.spec.name} ${gun.ammo} / ${gun.spec.mag}`;
 }
+function updatePower() {
+  const power = cam.lens ? Math.round(cam.zoom * 10) / 10 + '×' : '';
+  if ($('power').textContent === power) return;
+  $('power').textContent = power;
+  if (cam.lens === 'rifle') $('reading').style.setProperty('--power', cam.zoomFraction * 100 + '%');
+}
 function updateLens() {
   document.body.classList.toggle('scoped', cam.lens === 'rifle');
-  $('power').textContent = cam.lens ? cam.zoom + '×' : '';
+  updatePower();
   $('aim').setAttribute('aria-pressed', String(!!cam.lens));
 }
 function aim(on) {
@@ -754,6 +770,10 @@ function aim(on) {
   updateLens();
   $('aim').classList.toggle('on', gun.aim);
   document.body.classList.toggle('aiming', gun.aim);
+  if (input.touch && cam.lens === 'rifle' && !scopeHinted) {
+    say('Pinch to zoom · Drag sideways and hold to keep turning', 'scopeHint');
+    scopeHinted = true;
+  }
 }
 
 // Shooting
@@ -962,10 +982,12 @@ function clashRaid() {
   }
 }
 const labels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-function updateHud() {
+function heading() {
   const bearing = Math.round((((-cam.yaw * 180) / Math.PI) % 360) + 360) % 360;
-  $('heading').textContent =
-    labels[Math.round(bearing / 45) % 8] + ' ' + String(bearing).padStart(3, '0') + '°';
+  return labels[Math.round(bearing / 45) % 8] + ' ' + String(bearing).padStart(3, '0') + '°';
+}
+function updateHud() {
+  $('heading').textContent = heading();
   if (game.driving) {
     $('speed').textContent = Math.round(Math.abs(car.v) * 3.6);
     $('gear').textContent = car.gear;
@@ -1089,6 +1111,10 @@ function step(dt) {
   if (game.online) duo.tick(dt);
   if (mode === 'play' && !game.trial) tracks.update(dt, clock, game.focus, sky.rain);
   cam.move(dt, mode === 'menu', clock);
+  if (input.touch && cam.lens === 'rifle') {
+    const label = heading();
+    if ($('scopeHeading').textContent !== label) $('scopeHeading').textContent = label;
+  }
   if (input.cursor && !game.driving) {
     camera.updateMatrixWorld();
     const direction = cam.cursorRay;

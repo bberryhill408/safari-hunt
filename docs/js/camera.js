@@ -4,10 +4,15 @@ import { peek } from './materials.js';
 import { angleDelta, damp } from './simulation.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-// Optical powers are relative to a 60° vertical field. Use the same focal
+// Optical powers are relative to a 60° field. Use the same focal
 // length for input and projection so a small drag covers the same screen space.
 const baseTangent = Math.tan(Math.PI / 6);
-const lenses = { rifle: [3, 4, 5, 6, 8], ar15: [1.5, 2, 2.5, 3], binoculars: [3, 4, 5, 6, 8, 10] };
+// Buttons and the wheel use marked stops. Fingers can settle between them.
+const lenses = {
+  rifle: [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35],
+  ar15: [1.5, 2, 2.5, 3],
+  binoculars: [3, 4, 5, 6, 8, 10],
+};
 export const lensFov = (power) => (360 / Math.PI) * Math.atan(baseTangent / power);
 
 export function createCamera(camera, man, car, gun, game, settings, input = {}) {
@@ -68,7 +73,7 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
         height: null,
         short: false,
         reverse: false,
-        stops: { rifle: 0, ar15: 0, binoculars: 0 },
+        powers: { rifle: 3, ar15: 1.5, binoculars: 3 },
         correction: null,
         velocity: 0,
         follow: false,
@@ -79,18 +84,46 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
     },
     get zoom() {
       const name = cam.lens;
-      return name ? lenses[name][cam.stops[name]] : 1;
+      return name ? cam.powers[name] : 1;
+    },
+    get zoomFraction() {
+      const stops = lenses[cam.lens];
+      return stops ? Math.log(cam.zoom / stops[0]) / Math.log(stops[stops.length - 1] / stops[0]) : 0;
+    },
+    setZoom(power) {
+      const name = cam.lens;
+      if (!name || !Number.isFinite(power)) return;
+      const stops = lenses[name];
+      cam.powers[name] = clamp(power, stops[0], stops[stops.length - 1]);
+      cam.correction = null;
     },
     zoomBy(step) {
-      const name = cam.lens;
-      if (name) cam.stops[name] = clamp(cam.stops[name] + Math.sign(step), 0, lenses[name].length - 1);
+      if (!cam.lens || !step) return;
+      const stops = lenses[cam.lens];
+      const next =
+        step > 0
+          ? stops.find((n) => n > cam.zoom + 0.001)
+          : stops
+              .slice()
+              .reverse()
+              .find((n) => n < cam.zoom - 0.001);
+      if (next !== undefined) cam.setZoom(next);
     },
     look(dx, dy) {
-      if (!dx && !dy) return;
-      cam.correction = null;
       const k = 0.0044 / cam.zoom;
-      cam.yaw -= dx * k;
-      cam.pitch = clamp(cam.pitch + dy * k * (cam.lens ? 1 : 0.84), -0.95, 1.2);
+      cam.rotate(-dx * k, dy * k * (cam.lens ? 1 : 0.84));
+    },
+    // A small drag follows the apparent size in the lens. Sustained turns
+    // are already in radians and remain possible even at full magnification.
+    dragScope(dx, dy, shortEdge) {
+      const k = (2 * baseTangent) / (shortEdge * cam.zoom);
+      cam.rotate(-dx * k, dy * k);
+    },
+    rotate(yaw, pitch) {
+      if (!yaw && !pitch) return;
+      cam.correction = null;
+      cam.yaw += yaw;
+      cam.pitch = clamp(cam.pitch + pitch, -0.95, 1.2);
       cam.idle = 0;
       cam.velocity = 0;
     },
@@ -163,7 +196,12 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
             );
           }
           fov += Math.min(speed * 0.38, 9) * motion;
-        } else if (scope) fov = lensFov(cam.zoom);
+        } else if (scope) {
+          // The circular phone optic spans the short edge. Preserve the
+          // same angular field inside that circle after rotating the phone.
+          const aspect = input.touch && cam.lens === 'rifle' ? Math.min(1, camera.aspect) : 1;
+          fov = lensFov(cam.zoom * aspect);
+        }
         // Move along the existing ray so an animal under the dot stays there.
         const throughLens = gun.optics || (gun.aim && gun.kind === 'rifle');
         const dist = driving

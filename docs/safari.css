@@ -218,6 +218,7 @@ body:not(.menu) #menu, body:not(.play) #hud, body.paused #hud, body:not(.paused)
   opacity: 0; transition: opacity .24s;
 }
 #msg.on { opacity: 1 }
+body:not(.scoped) #msg.scopeHint, :is([data-pinch],[data-turn]) #msg.scopeHint { opacity: 0 }
 #msg.bad { border-color: #ff6941; color: #ffc0ae }
 #msg.good { border-color: #9ddf9e; color: #cbeac4 }
 #stats { top: var(--top); left: calc(var(--left) + clamp(82px, 17vmin, 136px) + 8px); font: 11px/1.4 var(--mono); background: #101715ed; padding: 8px; margin: 0; z-index: 2 }
@@ -295,6 +296,25 @@ body:not(.menu) #menu, body:not(.play) #hud, body.paused #hud, body:not(.paused)
 }
 .scoped #reading :is(#power,#target) {
   position: static; transform: none; background: none; padding: 0; line-height: 1.2;
+}
+#scopeHeading { display: none }
+[data-touch] .scoped #scopeHeading {
+  display: inline-block; position: relative; padding: 0 13px;
+  font: bold 12px/1.2 var(--mono); margin-left: 8px;
+  border-left: 1px solid var(--line); white-space: pre;
+}
+[data-touch] .scoped #scopeHeading::before, [data-touch] .scoped #scopeHeading::after {
+  content: ""; position: absolute; top: 50%; width: 5px; height: 5px;
+  border: solid var(--gold); border-width: 2px 2px 0 0; opacity: .28;
+}
+[data-touch] .scoped #scopeHeading::before { left: 5px; transform: translateY(-50%) rotate(-135deg) }
+[data-touch] .scoped #scopeHeading::after { right: 5px; transform: translateY(-50%) rotate(45deg) }
+[data-touch][data-turn=left] .scoped #scopeHeading::before,
+[data-touch][data-turn=right] .scoped #scopeHeading::after { opacity: 1; filter: drop-shadow(0 0 3px var(--gold)) }
+[data-pinch] .scoped #reading { border-color: var(--gold) }
+[data-pinch] .scoped #reading::after {
+  content: ""; position: absolute; left: 3%; bottom: -5px; width: 94%; height: 3px; border-radius: 3px;
+  background: linear-gradient(to right, var(--gold) var(--power), #101915cc var(--power));
 }
 .scoped #reading #target:not(:empty) {
   margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--line);

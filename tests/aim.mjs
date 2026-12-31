@@ -33,19 +33,19 @@ test('the dot stays on the same nearby point through scope entry, zoom and exit'
   for (const aiming of [true, false]) {
     gun.aim = aiming;
     for (let i = 0; i < 60; i++) {
-      if (i % 10 === 0) cam.zoomBy(1);
+      if (i < 36 && i % 3 === 0) cam.zoomBy(1);
       tick();
       const { x, y } = point.clone().project(camera);
       assert.ok(Math.hypot(x, y) < 1e-5);
     }
-    assert.equal(cam.zoom, aiming ? 8 : 1);
+    assert.equal(cam.zoom, aiming ? 35 : 1);
     assert.ok(Math.abs(camera.fov - lensFov(cam.zoom)) < 0.02);
   }
   gun.optics = true;
   assert.equal(cam.zoom, 3);
   gun.optics = false;
   gun.aim = true;
-  assert.equal(cam.zoom, 8);
+  assert.equal(cam.zoom, 35);
   gun.kind = 'ar15';
   assert.equal(cam.zoom, 1.5);
   cam.reset();
@@ -129,7 +129,7 @@ test('an off-centre desktop point and shot stay under the cursor through zoom an
   for (const aiming of [true, false]) {
     gun.aim = aiming;
     for (let i = 0; i < 60; i++) {
-      if (i % 10 === 0) cam.zoomBy(1);
+      if (i < 36 && i % 3 === 0) cam.zoomBy(1);
       tick();
       const { x, y } = point.clone().project(camera);
       assert.ok(Math.hypot(x - cursor.x, y - cursor.y) < 1e-5);
@@ -138,4 +138,66 @@ test('an off-centre desktop point and shot stay under the cursor through zoom an
     }
   }
   assert.equal(camera.view.enabled, false);
+});
+
+test('pinch powers clamp, step to the next mark, and preserve the centre of the glass', () => {
+  const { cam, camera, gun, tick } = setup({ touch: true });
+  gun.aim = true;
+  tick(45);
+  const spot = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), 42);
+  for (const [request, expected] of [
+    [0.08, 1],
+    [1, 1],
+    [3.54, 3.54],
+    [13.5, 13.5],
+    [370, 35],
+    [NaN, 35],
+  ]) {
+    cam.setZoom(request);
+    tick(42);
+    assert.equal(cam.zoom, expected);
+    assert.ok(Math.abs(camera.fov - lensFov(expected)) < 0.01);
+    assert.ok(spot.clone().project(camera).setZ(0).length() < 1e-6);
+  }
+  assert.equal(cam.zoomFraction, 1);
+  cam.setZoom(7.42);
+  cam.zoomBy(-1);
+  assert.equal(cam.zoom, 6);
+  cam.setZoom(7.42);
+  cam.zoomBy(1);
+  assert.equal(cam.zoom, 8);
+  cam.setZoom(31.47);
+  gun.aim = false;
+  assert.equal(cam.zoom, 1);
+  gun.aim = true;
+  assert.equal(cam.zoom, 31.47);
+  cam.setZoom(1);
+  assert.equal(cam.zoomFraction, 0);
+});
+
+test('thumb precision and the shot direction match across aspect ratios after multiple turns', () => {
+  const { cam, camera, gun, tick } = setup({ touch: true });
+  const sight = createSight(camera, { all: [] }, raid);
+  gun.aim = true;
+  cam.rotate(-Math.PI * 5 + 0.3, 0.02);
+  for (const height of [390, 844]) {
+    camera.aspect = height === 390 ? 844 / 390 : 390 / 844;
+    camera.updateProjectionMatrix();
+    for (const power of [1, 3.3, 8, 35]) {
+      cam.setZoom(power);
+      tick(45);
+      const spot = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), 130);
+      const shortEdge = height * Math.min(1, camera.aspect);
+      const angularRadius = (Math.tan((camera.fov * Math.PI) / 360) * shortEdge) / height;
+      assert.ok(Math.abs(angularRadius - Math.tan(Math.PI / 6) / power) < 1e-5);
+      cam.dragScope(8, -4, shortEdge);
+      tick();
+      const { x, y } = spot.clone().project(camera);
+      assert.ok(Math.abs(x * camera.aspect * height * 0.5 + 8) < 0.25);
+      assert.ok(Math.abs(y * height * 0.5 + 4) < 0.25);
+      sight.aimAt(0);
+      assert.ok(sight.ray.d.distanceTo(camera.getWorldDirection(new Vector3())) < 1e-6);
+      assert.ok(Math.abs(Math.cos(cam.yaw - Math.atan2(sight.ray.d.x, sight.ray.d.z)) - 1) < 1e-6);
+    }
+  }
 });

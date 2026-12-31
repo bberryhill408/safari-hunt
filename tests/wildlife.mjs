@@ -100,3 +100,11 @@ test('a planted elephant foot holds its ground on both meshes', () => {
       assert.ok(Math.abs(footZ(a) - start) < 0.04);
     }
 });
+
+test('35× detail follows the local scope around the full circle', () => {
+  const a = elephant();
+  for (const yaw of [0, Math.PI, 2 * Math.PI, 5 * Math.PI]) {
+    a.detailForView({ ...game, zoom: 35, aimX: Math.sin(yaw), aimZ: Math.cos(yaw) }, 180);
+    assert.equal(a.near, Math.cos(yaw) > 0);
+  }
+});

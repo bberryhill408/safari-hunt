@@ -24,6 +24,7 @@ export function createControls(actions) {
     keys = new Set();
   const playing = () => actions.mode() === 'play';
   let joy = null,
+    pinch = null,
     mouseDown = false,
     heldAim = false,
     selection = 0,
@@ -61,6 +62,9 @@ export function createControls(actions) {
   function reset() {
     for (const p of contacts.values()) p.target.classList.remove('active');
     contacts.clear();
+    pinch = null;
+    root.removeAttribute('data-pinch');
+    showTurn(0);
     keys.clear();
     rest();
     mouseDown = padFire = false;
@@ -301,6 +305,57 @@ export function createControls(actions) {
     joy.y = (-dy / (length || 1)) * fraction;
     knob.style.transform = 'translate(' + joy.x * 39 + 'px,' + -joy.y * 39 + 'px)';
   }
+  // Thumb travel close to the starting point is direct, pixel-scale aim.
+  // Pull farther to keep turning. Shorten the throw next to a screen edge
+  // so the same thumb can sweep either way even from the Fire button.
+  function sweepRate(delta, start, size) {
+    const room = delta > 0 ? size - start : start;
+    const full = Math.max(40, Math.min(room * 0.84, 162, Math.min(innerWidth, innerHeight) * 0.42));
+    const amount = Math.max(0, Math.min(1, (Math.abs(delta) / full - 0.54) / 0.46));
+    // Ease in gradually so a little extra travel can still track a slow target.
+    return Math.sign(delta) * amount ** 3 * (4 - 3 * amount);
+  }
+  let turnSign = 0;
+  function showTurn(rate) {
+    if (turnSign === Math.sign(rate)) return;
+    turnSign = Math.sign(rate);
+    if (turnSign) root.dataset.turn = turnSign < 0 ? 'left' : 'right';
+    else root.removeAttribute('data-turn');
+  }
+  const canSteer = (p) => p.type === 'look' || p.type === 'fire';
+  const span = (a, b) => Math.max(16, Math.hypot(a.x - b.x, a.y - b.y));
+  function joinPinch(p) {
+    if (!actions.scoped() || !canSteer(p)) return;
+    if (pinch) {
+      // A third fingertip cannot take over the pair or arm another shot.
+      p.type = 'ignored';
+      p.target.classList.remove('active');
+      return;
+    }
+    for (const a of contacts.values()) {
+      if (!canSteer(a)) continue;
+      // Both fingers become camera contacts, even if one began on Fire.
+      // Releasing either of them can no longer discharge the rifle.
+      for (const finger of [a, p]) {
+        finger.type = 'look';
+        finger.target.classList.remove('active');
+      }
+      pinch = { a, b: p, span: span(a, p), power: actions.scopePower() };
+      actions.magnify(pinch.power);
+      root.setAttribute('data-pinch', '');
+      showTurn(0);
+      return;
+    }
+  }
+  function endPinch() {
+    // Rebase the remaining finger before it resumes steering.
+    for (const p of [pinch.a, pinch.b]) {
+      p.startX = p.x;
+      p.startY = p.y;
+    }
+    pinch = null;
+    root.removeAttribute('data-pinch');
+  }
   function begin(e) {
     if (!playing()) return;
     const surface = e.currentTarget === pad;
@@ -308,7 +363,7 @@ export function createControls(actions) {
     e.preventDefault();
     if (e.pointerType !== 'mouse') touchMode(true);
     const target = e.currentTarget;
-    const p = { target, type: target.id, x: e.clientX, y: e.clientY };
+    const p = { target, type: target.id, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY };
     try {
       target.setPointerCapture(e.pointerId);
     } catch {}
@@ -320,15 +375,22 @@ export function createControls(actions) {
           cy = bounds.top + bounds.height / 2;
         // Drag from anywhere or press a direction on the visible stick.
         const anchored = Math.abs(cx - p.x) < bounds.width / 2 && Math.abs(cy - p.y) < bounds.height / 2;
-        joy = p;
-        p.type = 'stick';
-        p.ox = anchored ? cx : p.x;
-        p.oy = anchored ? cy : p.y;
-        p.radius = bounds.width * 0.38 || 44;
-        stick.style.left = p.ox + 'px';
-        stick.style.top = p.oy + 'px';
-        stick.classList.add('on');
-        moveStick(e.clientX, e.clientY);
+        // In the scope, either half of the glass accepts a thumb or pinch.
+        // Only a touch starting by the stick owns movement. If already
+        // walking, the existing joystick contact always keeps its role.
+        const nearStick = Math.hypot(cx - p.x, cy - p.y) <= bounds.width * 0.68;
+        if (actions.scoped() && !nearStick) p.type = 'look';
+        else {
+          joy = p;
+          p.type = 'stick';
+          p.ox = anchored ? cx : p.x;
+          p.oy = anchored ? cy : p.y;
+          p.radius = bounds.width * 0.38 || 44;
+          stick.style.left = p.ox + 'px';
+          stick.style.top = p.oy + 'px';
+          stick.classList.add('on');
+          moveStick(e.clientX, e.clientY);
+        }
       } else p.type = 'look';
     } else if (p.type === 'aim') {
       command('aim');
@@ -346,6 +408,7 @@ export function createControls(actions) {
       command(p.type === 'bino' ? 'binoculars' : p.type);
       return;
     }
+    if (e.pointerType === 'touch') joinPinch(p);
     contacts.set(e.pointerId, p);
   }
   pad.addEventListener('pointerdown', begin);
@@ -356,17 +419,29 @@ export function createControls(actions) {
     const p = contacts.get(e.pointerId);
     if (!p || !playing()) return;
     if (p.type === 'stick') moveStick(e.clientX, e.clientY);
-    else if (p.type === 'look' || p.type === 'fire') {
-      const gain = actions.isAiming() ? Math.min(1.35, 470 / innerHeight) : 1.36;
-      look(e.clientX - p.x, e.clientY - p.y, gain);
+    else if (canSteer(p)) {
+      const dx = e.clientX - p.x,
+        dy = e.clientY - p.y;
       p.x = e.clientX;
       p.y = e.clientY;
+      if (pinch && (pinch.a === p || pinch.b === p)) {
+        if (!actions.scoped()) return endPinch();
+        const next = span(pinch.a, pinch.b);
+        actions.magnify(pinch.power * (next / pinch.span));
+      } else if (actions.scoped() && input.touch) {
+        actions.dragScope(dx * settings.aimSpeed, dy * settings.aimSpeed * (settings.invert ? -1 : 1));
+      } else {
+        const gain = actions.isAiming() ? Math.min(1.35, 470 / innerHeight) : 1.36;
+        look(dx, dy, gain);
+      }
     }
   });
   function lift(e) {
     const p = contacts.get(e.pointerId);
     if (!p) return;
     contacts.delete(e.pointerId);
+    if (pinch && (pinch.a === p || pinch.b === p)) endPinch();
+    if (canSteer(p)) showTurn(0);
     if (p === joy) rest();
     if (p.type === 'fire') {
       if (e.type === 'pointercancel') input.tap = false;
@@ -376,9 +451,15 @@ export function createControls(actions) {
     p.target.classList.remove('active');
   }
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventListener(event, lift);
-  document.addEventListener('gesturestart', (e) => {
-    if (playing()) e.preventDefault();
-  });
+  for (const event of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(
+      event,
+      (e) => {
+        if (playing()) e.preventDefault();
+      },
+      { passive: false },
+    );
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pause();
   });
@@ -417,16 +498,40 @@ export function createControls(actions) {
     const dy = +pressed('moveUp', 'ArrowUp') - pressed('moveDown', 'ArrowDown');
     let x = joy?.x || 0,
       y = joy?.y || 0;
+    const scoped = input.touch && actions.scoped();
+    if (pinch && !scoped) endPinch();
+    // Both pointer events in a frame share a reference. Otherwise, a pan
+    // at 1× or 35× can clip one finger's change and zoom with the other.
+    if (pinch) {
+      pinch.power = actions.scopePower();
+      pinch.span = span(pinch.a, pinch.b);
+    }
+    let sweep = 0,
+      tilt = 0;
     let fire = mouseDown,
       brake = false,
       gas = false,
       handbrake = keys.has(bindings.handbrake);
     let sprint = keys.has(bindings.sprint) || Math.hypot(x, y) > 0.87;
     for (const p of contacts.values()) {
+      if (scoped && !pinch && canSteer(p)) {
+        const travelX = p.x - p.startX,
+          travelY = p.y - p.startY;
+        // Keep the horizon steady on a long sideways sweep. A deliberate
+        // vertical pull can also follow a slope without repeated swipes.
+        if (Math.abs(travelY) > 1.5 * Math.abs(travelX)) {
+          tilt = sweepRate(travelY, p.startY, innerHeight) * (settings.invert ? -1 : 1);
+        } else sweep = sweepRate(travelX, p.startX, innerWidth);
+      }
       if (p.type === 'gas') gas = true;
       if (p.type === 'brake') brake = true;
       if (p.type === 'handbrake') handbrake = true;
       if (p.type === 'fire' && !p.release) fire = true;
+    }
+    showTurn(sweep);
+    if (sweep || tilt) {
+      const speed = settings.aimSpeed * dt * Math.PI;
+      actions.turnScope(-sweep * speed * 0.85, tilt * speed * 0.23);
     }
     if (driving) y = brake ? -1 : +gas;
     let gp;

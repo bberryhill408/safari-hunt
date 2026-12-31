@@ -58,13 +58,19 @@ The camp captures use a 1000 × 590 Chromium viewport. The original runs its nor
 
 ## Rifle sight
 
+| Phone at 3× | Same view at 35× |
+| --- | --- |
+| ![Initial sight at 3× with the touch hint](scope-touch-3x.jpg) | ![Pinching to 35× keeps the dot on the same zebra](scope-touch-35x.jpg) |
+
+These WebKit captures use a touch viewport at 844 × 390 and a staged zebra 124 metres away. The test holds the animal still and advances the simulation manually. Compare the position of the red dot, the bearing and the distance above the sight. The [portrait view at 35×](scope-portrait-35x.jpg) uses the same lens framing at 390 × 844.
+
 ![The rifle scope at 4× with a zebra 28 metres away](scope.jpg)
 
-This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Use the wheel or + and − to zoom. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Pinch across the scope to zoom on touchscreens, or use the wheel or + and −. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
 
 ## Automated coverage
 
-- The aiming tests cover alignment, magnification, touch assist, manual override and cover. Browser tests check mouse wheel zoom, sliding from the sight button, swapping sights during a raid, and a scoped shot against an animal model.
+- The aiming tests cover alignment, magnification, touch assist, manual override and cover. Browser tests check full turns in both directions at 35×, vertical movement, switching from a pinch to one thumb, walking during a pinch, cancelling Fire, mouse wheel zoom, swapping sights during a raid and a scoped shot against an animal model.
 - The chassis tests exercise steering response, suspension, brake-to-reverse, tyre contact, handbrake slip, surface changes, collision response, recovery, and repeated driving at 30, 60, 90 and 120 Hz render schedules.
 - A steering controller follows all four road paths with solid scenery, both river crossings and the 18 timed gates enabled. Other tests check sight lines, camera interpolation, weather, save validation and journal progress.
 - Playwright runs keyboard and mouse input, mobile layouts, touch cancellation, simultaneous steering and gas, recovery, pause, restart and Continue. Chromium uses multi-touch input. WebKit uses taps and scripted pointer sequences for simultaneous contacts.
@@ -73,7 +79,9 @@ This Chromium capture uses a staged animal position and manually advanced ticks 
 ## On-device checks still needed
 
 - [ ] In iPhone Safari, try both orientations with the browser bars visible and hidden. Check reachability around the home indicator and camera cutout, then mirror the layout.
-- [ ] Slide from the sight button while walking. Check 3× and 8× zoom, then turn off Touch aim assist and compare precise adjustments.
+- [ ] Walk with the left stick and aim with the right thumb. Pinch from 3× down to 1× and spread to 35× in portrait and landscape. The page should stay put.
+- [ ] At 35×, hold a long drag sideways for a full turn in either direction. Lift and check the view stops immediately. Try a short drag with Touch aim assist turned off.
+- [ ] Pinch with one finger on Fire. Lift either finger and release the other. Ammo should stay the same until the next deliberate shot.
 - [ ] Steer while holding gas. Release one thumb, drag a finger off a button, rotate the device, background Safari and return. Check for stuck input, unwanted scrolling or duplicated audio.
 - [ ] Turn on **Settings → Show performance**. Compare Auto and Low during a ten-minute drive through rain, river crossings and dense vegetation. Record the device, iOS version, frame times, sharpness, battery and heat.
 - [ ] Verify the journal after closing and reopening Safari. Check photo downloads and resume audio after a call or screen lock.

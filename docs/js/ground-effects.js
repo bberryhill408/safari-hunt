@@ -31,7 +31,7 @@ export function groundEffects(scene, camera, game, animals, raid, car, man, hunt
     for (const a of animals.all)
       if (
         a.root.visible &&
-        a.p.distanceToSquared(camera.position) < 14400 &&
+        (a.near || a.p.distanceToSquared(camera.position) < 14400) &&
         !(a.kind === 'crocodile' && a.p.y < WATER)
       )
         put(a.p.x, a.p.z, a.yaw, a.radius * 1.3 * a.scale, a.length * 0.5 * a.scale);

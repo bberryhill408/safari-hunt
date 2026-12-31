@@ -101,6 +101,14 @@ class Animal {
       this.mesh.geometry = this.model.geos[near ? 'near' : 'far'];
     }
   }
+  // At 35×, promoting every animal within range would also rebuild
+  // the entire herd behind the camera. Both players use their own view.
+  detailForView(g, d) {
+    const along = (this.p.x - g.focus.x) * g.aimX + (this.p.z - g.focus.z) * g.aimZ;
+    const focused = g.zoom && this.root.visible && along > d * (g.zoom > 8 ? 0.974 : 0.85);
+    this.detail(d < (this.near ? 30 : 27) * (focused ? Math.max(2.2, g.zoom) : 1));
+    return focused;
+  }
   set(s, t = 0) {
     this.state = s;
     this.t = t;
@@ -122,9 +130,7 @@ class Animal {
       d = Math.hypot(dx, dz);
     this.root.visible = d < 260;
     this.mesh.castShadow = d < 45;
-    // Only raise distant detail in the direction being viewed.
-    const inSight = g.zoom && this.root.visible && dx * g.aimX + dz * g.aimZ < -0.85 * d;
-    this.detail(d < (this.near ? 30 : 27) * (inSight ? Math.max(2.2, g.zoom) : 1));
+    const inSight = this.detailForView(g, d);
     if (this.dead) {
       this.dead += dt;
       const k = Math.min(1, this.dead / 0.55);

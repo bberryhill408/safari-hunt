@@ -250,7 +250,7 @@ export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start
         a.hp = hp;
         a.dead = dead;
         if (!a.root.visible) continue;
-        a.detail(dist < 30 * Math.max(1, game.zoom));
+        a.detailForView(game, dist);
         a.mesh.castShadow = dist < 45;
         // Local spawns vary in size. Match both silhouette and hit volumes to the host.
         if (size && size !== a.scale) {
