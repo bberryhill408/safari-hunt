@@ -1,3 +1,4 @@
+import { course, createTimer } from '../docs/js/trial.js';
 import { createChassis } from '../docs/js/chassis.js';
 import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
@@ -141,6 +142,9 @@ test('drive all four tracks and both fords at 60 Hz with scenery collisions enab
     { wheels, root, radius },
     { ground, collide, surfaceAt, water: WATER, wetness: { value: 0 } },
   );
+  const store = new Map(),
+    timer = createTimer(course(), store);
+  timer.clear(true);
   let crossings = 0;
   for (const path of ROAD_PATHS) {
     const [[x, z], [u, v]] = path;
@@ -153,7 +157,7 @@ test('drive all four tracks and both fords at 60 Hz with scenery collisions enab
       // Follow the centreline with a six metre look-ahead and target 36 km/h.
       const dx = path[i][0] - car.p.x,
         dz = path[i][1] - car.p.z;
-      if (Math.hypot(dx, dz) < (i === path.length - 1 ? 1.5 : 6)) {
+      if (Math.hypot(dx, dz) < (i === path.length - 1 ? (path === ROAD_PATHS[0] ? 0.3 : 1.5) : 6)) {
         i++;
         continue;
       }
@@ -161,12 +165,23 @@ test('drive all four tracks and both fords at 60 Hz with scenery collisions enab
       const steer = -Math.atan2(Math.sin(angle), Math.cos(angle)) * 2.2;
       chassis.drive(1 / 60, Math.max(0, (10.4 - car.v) * 0.55), steer, false);
       chassis.pose(1 / 60, true);
+      if (path === ROAD_PATHS[0]) timer.tick(1 / 60, car);
       assert.equal(car.impact, 0);
       assert.ok(roadDistance(car.p.x, car.p.z) < 3, 'truck left trail');
       if (!wasWet && car.surface === 'water') crossings++;
       wasWet = car.surface === 'water';
     }
     assert.equal(i, path.length, 'stuck before final waypoint');
+    if (path === ROAD_PATHS[0]) {
+      for (let j = 0; j < 8; j++) {
+        chassis.drive(1 / 60, 0, 0, false);
+        chassis.pose(1 / 60, true);
+        timer.tick(1 / 60, car);
+      }
+      assert.equal(timer.passed, 18);
+      assert.ok(timer.result);
+      assert.equal(timer.result, createTimer(course(), store).record);
+    }
   }
   assert.equal(crossings, 2);
 });

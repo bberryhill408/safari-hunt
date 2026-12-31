@@ -96,7 +96,15 @@ export function createControls(actions) {
     modes.forEach(([button], i) => $(button).setAttribute('aria-pressed', i === selection));
     $('how').textContent = modes[selection][1];
   }
-  $('go').onclick = () => launch(false);
+  $('go').onclick = () => {
+    if (selection !== 2 && !$('continue').hidden) $('replaceSave').showModal();
+    else launch(false);
+  };
+  $('keepSave').onclick = () => $('replaceSave').close();
+  $('newSave').onclick = () => {
+    $('replaceSave').close();
+    launch(false);
+  };
   $('continue').onclick = () => launch(true);
   $('pause').onclick = $('log').onclick = pause;
   $('resume').onclick = resume;

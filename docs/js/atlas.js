@@ -1,7 +1,7 @@
 import { LANDMARKS, ROAD_PATHS, BOUND, riverX, ground, cover } from './world.js';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const gold = '#ffc353';
-export function createAtlas(game, car, cam, resume) {
+export function createAtlas(game, car, cam, resume, trial) {
   const panel = document.createElement('section');
   panel.id = 'reserve';
   panel.hidden = true;
@@ -59,9 +59,12 @@ export function createAtlas(game, car, cam, resume) {
       dpr = Math.min(2, devicePixelRatio);
     k = (Math.min(w - 16, h - 112) / 680) * zoom;
     k = Math.max(0.27, k);
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    ctx.scale(dpr, dpr);
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.beginPath();
     ctx.arc(a(0), b(0), BOUND * k, 0, 7);
@@ -69,6 +72,16 @@ export function createAtlas(game, car, cam, resume) {
     base ??= terrain();
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(base, a(360), b(360), 720 * k, 720 * k);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#ffffff25';
+    ctx.beginPath();
+    for (let i = -300; i <= 300; i += 50) {
+      ctx.moveTo(a(i), b(-340));
+      ctx.lineTo(a(i), b(340));
+      ctx.moveTo(a(-340), b(i));
+      ctx.lineTo(a(340), b(i));
+    }
+    ctx.stroke();
     ctx.lineWidth = 17 * k;
     ctx.strokeStyle = '#438499';
     ctx.beginPath();
@@ -81,7 +94,19 @@ export function createAtlas(game, car, cam, resume) {
       for (const [X, Z] of path) ctx.lineTo(a(X), b(Z));
       ctx.stroke();
     }
+    if (game.trial) {
+      ctx.beginPath();
+      for (const [X, Z] of ROAD_PATHS[0]) ctx.lineTo(a(X), b(Z));
+      ctx.lineWidth = Math.max(3, 4 * k);
+      ctx.strokeStyle = gold;
+      ctx.stroke();
+    }
     ctx.restore();
+    ctx.strokeStyle = '#f2d49890';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(a(0), b(0), BOUND * k, 0, 7);
+    ctx.stroke();
     function point(p, color, r, label) {
       ctx.fillStyle = color;
       ctx.strokeStyle = '#182522';
@@ -96,7 +121,7 @@ export function createAtlas(game, car, cam, resume) {
         ctx.lineJoin = 'round';
         ctx.font = 'bold ' + (k < 0.5 ? 10 : 13) + 'px system-ui';
         const u = clamp(a(p.x), 50, w - 50),
-          v = b(p.z) - 10;
+          v = b(p.z) - (Math.hypot(p.x - game.focus.x, p.z - game.focus.z) * k < 24 ? 24 : 10);
         if (Math.abs(u - a(p.x)) < 60) {
           ctx.strokeText(label, u, v);
           ctx.fillText(label, u, v);
@@ -105,6 +130,7 @@ export function createAtlas(game, car, cam, resume) {
     }
     for (const l of LANDMARKS) point(l, visited.has(l.name) ? gold : '#fff3da', 4, l.name);
     if (!game.driving) point(car.p, '#8ad59a', 6);
+    if (trial.gate) point(trial.gate, gold, 7, 'Next gate');
     if (pin) point(pin, '#ff8053', 7, 'Waypoint');
     ctx.translate(a(game.focus.x), b(game.focus.z));
     ctx.rotate(-cam.yaw);

@@ -71,6 +71,9 @@ async function desktop(browser) {
   await p.waitForSelector('#resume');
   await p.keyboard.up('w');
   await p.click('#quit');
+  await p.click('#go');
+  await p.click('#keepSave');
+  assert.equal((await step(p)).mode, 'menu');
   await p.click('#continue');
   const returned = await step(p);
   assert.ok(returned.driving);
