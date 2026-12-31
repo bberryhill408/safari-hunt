@@ -122,7 +122,9 @@ class Animal {
       d = Math.hypot(dx, dz);
     this.root.visible = d < 260;
     this.mesh.castShadow = d < 45;
-    this.detail(d < (this.near ? 30 : 27) * (g.zoom ? 2.2 : 1));
+    // Only raise distant detail in the direction being viewed.
+    const inSight = g.zoom && this.root.visible && dx * g.aimX + dz * g.aimZ < -0.85 * d;
+    this.detail(d < (this.near ? 30 : 27) * (inSight ? Math.max(2.2, g.zoom) : 1));
     if (this.dead) {
       this.dead += dt;
       const k = Math.min(1, this.dead / 0.55);
@@ -138,10 +140,10 @@ class Animal {
       return;
     }
     // Far animals stay dormant.
-    if (d > 250 && this.state === 'idle') return;
+    if (d > 250 && !inSight && this.state === 'idle') return;
     // Distant herds graze at a reduced rate. Always wake immediately on approach.
     this.pending += dt;
-    if (d > (g.zoom ? 130 : 85) && this.state === 'idle' && this.pending < (d > 150 ? 0.2 : 0.08)) return;
+    if (!inSight && d > 85 && this.state === 'idle' && this.pending < (d > 150 ? 0.2 : 0.08)) return;
     dt = this.pending;
     this.pending = 0;
     this.age += dt;

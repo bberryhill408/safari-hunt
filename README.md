@@ -34,7 +34,7 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | --- | --- | --- |
 | Walk or sprint | WASD or arrows, hold left Shift to sprint | Drag on the left, push to the rim to sprint |
 | Look | Mouse | Swipe on the right |
-| Aim, shoot or take a photo | Right mouse, left mouse | Sight and fire or shutter, drag to adjust |
+| Aim, shoot or take a photo | Right mouse, left mouse | Drag from the sight to aim, tap fire or shutter |
 | Zoom, binoculars | Wheel while aiming, B | + / − while aiming, binoculars button |
 | Crouch, reload, switch shoulder | C or Ctrl, R, Q | Crouch and reload buttons |
 | Enter or exit a stopped truck | E | Drive or Get out |
@@ -45,6 +45,10 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | Recover truck | T | Pause → Recover truck |
 | Raid weapons | F or 1/2 | Weapon button |
 | Map, pause and journal | M, Esc or J | Tap the minimap, pause or book |
+
+The rifle has a 3×–8× scope. The AR-15 sight runs from 1.5× to 3× and binoculars reach 10×. Each remembers its last setting for the expedition. The dot turns red over a target. Crouching steadies the view after a shot.
+
+On touchscreens, drag from the sight button to line up a shot in one gesture. **Settings → Touch aim assist** gives a brief nudge toward a visible target when you raise the sight. Move your thumb to take over. Use **Aiming speed** to adjust precision independently of free look.
 
 The map pauses play. Drag to pan, tap to place a waypoint, and use Locate to find the truck or ranger. The field guide lists current key bindings and standard gamepad controls. Settings include remapping, mirrored touch controls, button size, steering response, camera motion, sound and graphics. During play, pause and use Settings → Set time of day to try a night drive.
 

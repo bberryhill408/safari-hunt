@@ -4,6 +4,12 @@ import { peek } from './materials.js';
 import { angleDelta, damp } from './simulation.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// Optical powers are relative to a 60° vertical field. Use the same focal
+// length for input and projection so a small drag covers the same screen space.
+const baseTangent = Math.tan(Math.PI / 6);
+const lenses = { rifle: [3, 4, 5, 6, 8], ar15: [1.5, 2, 2.5, 3], binoculars: [3, 4, 5, 6, 8, 10] };
+export const lensFov = (power) => (360 / Math.PI) * Math.atan(baseTangent / power);
+
 export function createCamera(camera, man, car, gun, game, settings) {
   const at = new Vector3(),
     eye = new Vector3(),
@@ -24,15 +30,29 @@ export function createCamera(camera, man, car, gun, game, settings) {
         height: null,
         short: false,
         reverse: false,
-        zoom: 1,
+        stops: { rifle: 0, ar15: 0, binoculars: 0 },
+        correction: null,
         velocity: 0,
         follow: false,
       });
     },
+    get lens() {
+      return gun.optics ? 'binoculars' : gun.aim ? gun.kind : null;
+    },
+    get zoom() {
+      const name = cam.lens;
+      return name ? lenses[name][cam.stops[name]] : 1;
+    },
+    zoomBy(step) {
+      const name = cam.lens;
+      if (name) cam.stops[name] = clamp(cam.stops[name] + Math.sign(step), 0, lenses[name].length - 1);
+    },
     look(dx, dy) {
-      const k = (gun.aim || gun.optics ? 0.0017 : 0.0044) / cam.zoom;
+      if (!dx && !dy) return;
+      cam.correction = null;
+      const k = 0.0044 / cam.zoom;
       cam.yaw -= dx * k;
-      cam.pitch = clamp(cam.pitch + dy * k * 0.84, -0.95, 1.2);
+      cam.pitch = clamp(cam.pitch + dy * k * (cam.lens ? 1 : 0.84), -0.95, 1.2);
       cam.idle = 0;
       cam.velocity = 0;
     },
@@ -62,6 +82,16 @@ export function createCamera(camera, man, car, gun, game, settings) {
         fov = portrait ? 53 : 43;
       } else {
         cam.idle += dt;
+        // One short, eased correction. No tracking after the sight is raised.
+        if (cam.correction) {
+          const q = cam.correction;
+          const start = q.remaining;
+          q.remaining = Math.max(0, start - dt / 0.14);
+          const part = start ** 2 - q.remaining ** 2;
+          cam.yaw += q.yaw * part;
+          cam.pitch = clamp(cam.pitch + q.pitch * part, -0.95, 1.2);
+          if (!q.remaining) cam.correction = null;
+        }
         cam.kick *= Math.exp(-dt * 8);
         cam.shake *= Math.exp(-dt * 8);
         const speed = Math.abs(car.v),
@@ -93,28 +123,29 @@ export function createCamera(camera, man, car, gun, game, settings) {
             );
           }
           fov += Math.min(speed * 0.38, 9) * motion;
-        } else if (scope) fov = (gun.optics ? 18 : gun.spec.fov) / cam.zoom;
+        } else if (scope) fov = lensFov(cam.zoom);
+        // Move along the existing ray so an animal under the dot stays there.
+        const throughLens = gun.optics || (gun.aim && gun.kind === 'rifle');
         const dist = driving
           ? (cam.short ? 5.7 : 8.35) + speed * 0.055
-          : gun.optics
+          : throughLens
             ? 0.08
             : gun.aim
               ? 1.65
               : 4.1;
         cam.dist = damp(cam.dist, dist * (scope ? 1 : settings.distance), driving ? 7 : 16, dt);
-        cam.side = damp(
-          cam.side,
-          driving ? 0 : cam.shoulder * (gun.optics ? 0 : gun.aim ? 0.53 : 0.72),
-          16,
-          dt,
-        );
+        cam.side = damp(cam.side, driving ? 0 : cam.shoulder * 0.72, 16, dt);
         const p = cam.pitch - cam.kick * motion,
           s = Math.sin(cam.yaw),
           c = Math.cos(cam.yaw),
           flat = Math.cos(p);
         fwd.set(s * flat, -Math.sin(p), c * flat);
         const lead = driving ? Math.min(speed * 0.066, 1.4) * clamp(cam.idle - 0.3, 0, 1) : 0;
-        at.set(P.x - c * cam.side + s * lead, cam.height, P.z + s * cam.side + c * lead);
+        at.set(P.x + s * lead, cam.height, P.z + c * lead);
+        const sign = Math.sign(cam.side);
+        const side = sign * boom(at, -c * sign, s * sign, Math.abs(cam.side), cam.height);
+        at.x -= c * side;
+        at.z += s * side;
         // Contract instantly against cover, extend gently on clearing it.
         let d = boom(at, -s, -c, cam.dist * flat, at.y - fwd.y * cam.dist) / flat;
         d = Math.min(d, cam.dist);
@@ -129,11 +160,14 @@ export function createCamera(camera, man, car, gun, game, settings) {
         const shake = cam.shake * motion;
         eye.x += Math.sin(clock * 75) * shake * 0.065;
         eye.y += Math.sin(clock * 94) * shake * 0.08;
-        peek.value = d * 1.04 + 0.18;
+        peek.value = Math.max(d * 1.04 + 0.18, scope ? 3.5 : 0);
         camera.position.copy(eye);
         camera.lookAt(at.copy(eye).add(fwd));
       }
-      cam.fov = menu ? fov : damp(cam.fov, fov, game.driving ? 7 : 15, dt);
+      // Blend in log space to avoid a late rush of magnification at high power.
+      if (menu) cam.fov = fov;
+      else if (game.driving) cam.fov = damp(cam.fov, fov, 7, dt);
+      else cam.fov = Math.exp(damp(Math.log(cam.fov), Math.log(fov), 22, dt));
       if (Math.abs(camera.fov - cam.fov) > 0.01) {
         camera.fov = cam.fov;
         camera.updateProjectionMatrix();

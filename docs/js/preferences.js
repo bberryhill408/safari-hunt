@@ -14,7 +14,7 @@ const config = [
   ['steering', 'Analog steering', 1, 0.5, 2, 0.05],
   ['invert', 'Invert vertical look', false],
   ['toggleAim', 'Toggle mouse aim', false],
-  ['assist', 'Aim assist', true],
+  ['assist', 'Touch aim assist', true],
   ['leftHanded', 'Left-handed touch layout', false],
   ['size', 'Touch button size', 1, 0.9, 1.2, 0.05],
   ['opacity', 'Touch opacity', 0.9, 0.4, 1, 0.05],

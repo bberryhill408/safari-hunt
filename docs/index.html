@@ -46,6 +46,7 @@
 <div id="pad"></div>
 
 <div id="hud">
+  <div id="glass" aria-hidden="true"></div>
   <div id="hurt"></div>
   <button id="openMap" title="Reserve map"><canvas id="map" width="220" height="220"></canvas><svg><use href="#i-map"/></svg></button>
   <div id="heading"></div>
@@ -56,8 +57,17 @@
     <button id="pause" title="Pause"><svg><use href="#i-pause"/></svg></button>
   </div>
   <div id="msg" role="status"></div>
-  <div id="cross"></div><div id="marker"></div>
-  <div id="target"></div>
+  <div id="cross" aria-hidden="true">
+    <svg viewBox="-200 -200 400 400" fill="none" stroke="currentColor">
+      <circle r="196" stroke-width="1" opacity=".5"/>
+      <path d="M-196 0h96 M196 0h-96 M0 196v-96" stroke-width="2.8"/>
+      <path d="M-101 0h95 M101 0h-95 M0 -196v190 M0 100v-94
+               M-66 -4v8 M-44 -4v8 M-22 -4v8 M22 -4v8 M44 -4v8 M66 -4v8
+               M-4 22h8 M-5 44h10 M-6 66h12 M-7 88h14 M-4 -22h8 M-4 -44h8"/>
+    </svg>
+  </div>
+  <div id="marker"></div>
+  <div id="reading"><span id="power"></span><span id="target"></span></div>
   <div id="status">
     <div id="dash"><b id="gear">N</b><strong id="speed">0</strong> km/h <small id="surface"></small></div>
     <span id="ammo"></span>
@@ -140,8 +150,9 @@
     <h3>Expeditions</h3>
     <p>Choose Safari to hunt or photograph wildlife. In Explorer your camera replaces the rifle and animals pose no threat. In Ridge Run, drive through each gate in order to set a time.</p>
     <h3>On foot</h3>
-    <p>Drag on the left to walk, or push the stick to the rim to sprint. Swipe on the right to look around. Tap the sight to aim. Hold the large shutter or fire button and drag to fine-tune your shot.</p>
+    <p>Drag on the left to walk, or push the stick to the rim to sprint. Swipe on the right to look around. Tap the sight to aim, or slide straight from it to line up a shot. Use + and − to zoom. Tap the large button to fire or take a photo. You can drag while firing.</p>
     <p>The green square on your map marks your truck. Gold dots mark grazing animals. Red dots mean danger. Tap the map to plan a route.</p>
+    <p>The dot lights up over a target. Aiming speed and touch aim assist are adjustable in Settings. Assist gives a small nudge when you raise the sight. Move your thumb to take over immediately.</p>
     <h3>Off road</h3>
     <p>Slide left or right to steer. Hold Gas to accelerate. Hold Brake to stop and keep holding to reverse. For tight turns, tap the handbrake. Use the sight to center your view.</p>
     <p>Slow to a crawl before getting out. If the truck gets stuck, pause and choose Recover truck.</p>

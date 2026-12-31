@@ -1,4 +1,5 @@
 import { Vector3 } from '../lib/three.module.min.js';
+import { angleDelta } from './simulation.js';
 import { ground, boom } from './world.js';
 
 // Trace from the actual eye. The spring arm can be shorter than its desired
@@ -21,6 +22,9 @@ export function createSight(camera, animals, raid) {
     const { o, d } = ray;
     camera.getWorldDirection(d);
     o.copy(camera.position);
+    return cast(o, d, pad);
+  }
+  function cast(o, d, pad) {
     const far = obstruction(o, d, 260);
     let hit = null,
       distance = far;
@@ -41,5 +45,51 @@ export function createSight(camera, animals, raid) {
     if (enemy && enemy.t < distance) hit = { ...enemy, foe: enemy.g };
     return { hit, far };
   }
-  return { ray, aimAt };
+  // Sample at aim-down only. Keep a deliberate hit (including headshots)
+  // untouched, and verify candidates with the same occlusion tests as shots.
+  const center = new Vector3(),
+    direction = new Vector3();
+  function assist(power, arm = 0) {
+    if (aimAt(0.11).hit) return null;
+    const { o, d } = ray;
+    const yaw = Math.atan2(d.x, d.z),
+      pitch = -Math.asin(d.y);
+    let best = null,
+      limit = Math.min(0.046, 0.16 / power);
+    function consider(subject) {
+      direction.subVectors(center, o);
+      const range = direction.length();
+      if (range < 2 || range > 260) return;
+      direction.divideScalar(range);
+      const error = direction.angleTo(d);
+      if (error >= limit) return;
+      const { hit } = cast(o, direction, 0);
+      if ((hit?.a || hit?.foe) !== subject) return;
+      // As the camera comes forward it rotates about the shoulder. Correct
+      // from that pivot to avoid undershooting a close subject.
+      direction.multiplyScalar(range).addScaledVector(d, -arm);
+      if (direction.dot(d) < 1) return;
+      direction.normalize();
+      if (direction.angleTo(d) > 0.06) return;
+      best = {
+        yaw: angleDelta(Math.atan2(direction.x, direction.z), yaw),
+        pitch: -Math.asin(direction.y) - pitch,
+        remaining: 1,
+      };
+      limit = error;
+    }
+    for (const a of animals.all) {
+      if (a.dead || !a.root.visible) continue;
+      const [y, z] = a.model.body;
+      a.tilt.localToWorld(center.set(0, y, z));
+      consider(a);
+    }
+    for (const g of raid.alive) {
+      if (g.aboard && g.sit) continue;
+      g.where(center).y += 1.3;
+      consider(g);
+    }
+    return best;
+  }
+  return { ray, aimAt, assist };
 }
