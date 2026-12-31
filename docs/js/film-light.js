@@ -1,0 +1,193 @@
+// Render in linear light until the very last pass. The aim reticle, UI and map
+// remain native-resolution HTML over the finished view.
+import * as THREE from '../lib/three.module.min.js';
+import { SUN, weatherLight, noiseMap, time } from './materials.js';
+
+const vertexShader = `
+varying vec2 st;
+void main(){st=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}
+`;
+
+// Soft highlight diffusion and occluded light radiating out from the sun.
+// Sample the HDR view at quarter resolution and blur in the final pass.
+const scatter = `
+varying vec2 st;
+uniform highp sampler2D source;
+uniform vec2 pixel;
+uniform vec3 disk;
+void main(){
+  vec2 dx=vec2(pixel.x,pixel.y);
+  vec3 c=texture2D(source,st+dx).rgb+texture2D(source,st-dx).rgb+
+         texture2D(source,st+vec2(dx.x,-dx.y)).rgb+texture2D(source,st+vec2(-dx.x,dx.y)).rgb;
+  c*=.25;
+  vec3 glow=min(vec3(3.),max(c-.64,vec3(0.)));
+  vec2 ray=disk.xy-st;
+  float w=disk.z*(1.-smoothstep(.0,.6,length(ray)));
+  float veil=0.;
+  if(w>.01) {
+    for(int i=0;i<12;i++) {
+      vec3 light=textureLod(source,st+ray*(.037*float(i)+.01),0.).rgb;
+      veil+=smoothstep(.68,2.4,dot(light,vec3(.25,.65,.1)));
+    }
+  }
+  gl_FragColor=vec4(glow,veil*w/12.);
+}`;
+
+const grade = `
+varying vec2 st;
+uniform highp sampler2D source, depth, glow, grain;
+uniform vec2 pixel;
+uniform vec3 disk;
+uniform vec4 sky;
+uniform mat4 inverseView, inverseLens;
+uniform float clock;
+vec3 positionAt(vec2 uv){
+  vec4 p=inverseLens*vec4(uv*2.-1.,textureLod(depth,uv,0.).x*2.-1.,1.);
+  return p.xyz/p.w;
+}
+// Derivatives across a depth discontinuity can point almost straight through
+// the scene. Use the shorter neighbour along each axis when estimating a normal.
+vec3 edge(vec3 p, vec2 dp) {
+  vec3 a=positionAt(st+dp)-p,b=p-positionAt(st-dp);
+  return abs(a.z)<abs(b.z)?a:b;
+}
+float contact(vec3 p,float random){
+  vec3 normal=normalize(cross(edge(p,vec2(pixel.x,0.)),edge(p,vec2(0.,pixel.y))));
+  float radius=clamp(.11-p.z*.018,.12,.6);
+  float extent=clamp(radius/(-2.*p.z*inverseLens[1][1]),.002,.044);
+  float angle=6.283*random, weight=0.;
+  vec2 sweep=vec2(cos(angle),sin(angle));
+  vec2 stepSize=extent*vec2(pixel.x/pixel.y,1.);
+  for(int i=0;i<10;i++) {
+    float ring=(float(i)+.8)*.1;
+    vec3 v=positionAt(st+stepSize*sweep*ring)-p;
+    float distance2=dot(v,v);
+    float occ=max(0.,dot(normal,v)*inversesqrt(.00001+distance2)-.115);
+    weight+=occ*(1.-smoothstep(.04,1.,distance2/(radius*radius)));
+    sweep=mat2(-.7374,.6755,-.6755,-.7374)*sweep;
+  }
+  return min(.55,weight*.157)*(1.-smoothstep(16.,43.,-p.z));
+}
+void main(){
+  vec3 p=positionAt(st);
+  float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+  vec3 c=texture2D(source,st).rgb;
+  if(-p.z<44.) c*=1.-contact(p,noise);
+  if(-p.z<395.) {
+    vec3 world=(inverseView*vec4(p,1.)).xyz;
+    // World-anchored cloud shadows move independently of the camera.
+    float sheet=textureLod(grain,world.xz*.00165+vec2(.0005,.00022)*clock,0.).r;
+    float shade=smoothstep(.57,.79,sheet)*sky.x*(1.-sky.z);
+    c*=vec3(1.)-vec3(.285,.235,.16)*shade;
+    float rayLength=length(p);
+    float aerial=(1.-exp(-rayLength*.0038))*sky.x;
+    vec3 air=mix(vec3(.61,.75,.85),vec3(1.1,.66,.33),sky.y);
+    c=mix(c,air,aerial*.23*(1.-smoothstep(110.,390.,rayLength)));
+  }
+  vec2 d=pixel*5.;
+  vec4 bloom=texture2D(glow,st)*.20;
+  bloom+=.125*(texture2D(glow,st+vec2(d.x,0.))+texture2D(glow,st-vec2(d.x,0.))
+              +texture2D(glow,st+vec2(0.,d.y))+texture2D(glow,st-vec2(0.,d.y)));
+  d*=1.5;
+  bloom+=.075*(texture2D(glow,st+d)+texture2D(glow,st-d)
+              +texture2D(glow,st+vec2(-d.x,d.y))+texture2D(glow,st+vec2(d.x,-d.y)));
+  c+=.085*bloom.rgb+bloom.a*vec3(.19,.13,.068);
+  // Cooler shade and warm highlights, with a gentle toe to retain detail in dark hides.
+  vec2 frame=(st-.5)*2.;
+  c*=1.-.13*smoothstep(.22,1.85,dot(frame,frame));
+  c+=vec3(.007,.009,.011)*sky.x/(1.+4.*c);
+  gl_FragColor=vec4(c,1.);
+  #include <tonemapping_fragment>
+  float value=dot(gl_FragColor.rgb,vec3(.22,.69,.09));
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(value),.047);
+  #include <colorspace_fragment>
+  gl_FragColor.rgb+=(noise-.5)*.013;
+}`;
+
+export function createFilmLight(renderer, scene, camera) {
+  // Safari can report half-float support yet produce black holes in alpha-cut
+  // tree canopies. Use direct ACES rendering there, even with High reflections.
+  const webkit = navigator.vendor === 'Apple Computer, Inc.' || /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const supported =
+    !webkit &&
+    (renderer.extensions.has('EXT_color_buffer_float') ||
+      renderer.extensions.has('EXT_color_buffer_half_float'));
+  const size = new THREE.Vector2(),
+    v = new THREE.Vector3();
+  let buffer, haze;
+  const params = {
+    source: { value: null },
+    glow: { value: null },
+    depth: { value: null },
+    pixel: { value: new THREE.Vector2() },
+    disk: { value: new THREE.Vector3() },
+    sky: weatherLight,
+    grain: noiseMap,
+    clock: time,
+    inverseView: { value: camera.matrixWorld },
+    inverseLens: { value: camera.projectionMatrixInverse },
+  };
+  const surface = new THREE.PlaneGeometry(2, 2);
+  const pass = (fragmentShader) => {
+    const screen = new THREE.Mesh(
+      surface,
+      new THREE.ShaderMaterial({
+        uniforms: params,
+        vertexShader,
+        fragmentShader,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    screen.frustumCulled = false;
+    return screen;
+  };
+  const bloom = pass(scatter),
+    finish = pass(grade);
+  renderer.info.autoReset = false;
+  function resize(quality) {
+    // Medium is the default on phones. Keep it to one render and avoid the
+    // extra color and depth buffers on tile-based mobile GPUs.
+    const off = quality === 'low' || quality === 'medium' || !supported;
+    const samples = quality === 'ultra' ? 4 : 2;
+    if (buffer && (off || buffer.samples !== samples)) {
+      buffer.dispose();
+      haze.dispose();
+      buffer = haze = null;
+    }
+    if (off) return;
+    renderer.getDrawingBufferSize(size);
+    const { x: w, y: h } = size;
+    if (!buffer) {
+      buffer = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType,
+        depthTexture: new THREE.DepthTexture(w, h),
+        samples,
+      });
+      haze = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    }
+    buffer.setSize(w, h);
+    haze.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
+    params.source.value = buffer.texture;
+    params.depth.value = buffer.depthTexture;
+    params.glow.value = haze.texture;
+    params.pixel.value.set(1 / w, 1 / h);
+  }
+  function draw() {
+    if (!buffer) {
+      renderer.render(scene, camera);
+      return;
+    }
+    renderer.setRenderTarget(buffer);
+    renderer.render(scene, camera);
+    v.copy(SUN).transformDirection(camera.matrixWorldInverse);
+    const shining = v.z < -0.35 ? weatherLight.value.x * (1 - weatherLight.value.z) : 0;
+    if (shining) v.applyMatrix4(camera.projectionMatrix);
+    params.disk.value.set(0.5 + v.x * 0.5, 0.5 + v.y * 0.5, shining);
+    renderer.setRenderTarget(haze);
+    renderer.render(bloom, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(finish, camera);
+  }
+  return { draw, resize };
+}

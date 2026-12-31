@@ -18,10 +18,11 @@ export function obstruction(o, d, max) {
 export function createSight(camera, animals, raid) {
   const ray = { o: new Vector3(), d: new Vector3() };
   const offset = new Vector3();
-  function aimAt(pad = 0.14) {
+  function aimAt(pad = 0.14, cursor = null) {
     const { o, d } = ray;
-    camera.getWorldDirection(d);
-    o.copy(camera.position);
+    camera.getWorldPosition(o);
+    if (cursor) d.set(cursor.x, cursor.y, 0.5).unproject(camera).sub(o).normalize();
+    else camera.getWorldDirection(d);
     return cast(o, d, pad);
   }
   function cast(o, d, pad) {

@@ -50,7 +50,7 @@
   <div id="hurt"></div>
   <button id="openMap" title="Reserve map"><canvas id="map" width="220" height="220"></canvas><svg><use href="#i-map"/></svg></button>
   <div id="heading"></div>
-  <div id="objective"></div>
+  <div id="objective"></div><button id="team" hidden>Invite a friend</button>
   <div id="top">
     <span class="scoreBox"><span id="score">0</span> PTS</span>
     <button id="log" title="Field journal"><svg><use href="#i-book"/></svg><span id="species"></span></button>
@@ -114,7 +114,7 @@
     <button id="continue" class="primary" hidden>Continue</button>
     <button id="go" class="primary" disabled>Loading…</button>
   </div>
-  <div class="menuFooter"><button class="guide"><svg><use href="#i-book"/></svg>Field guide</button><a href="credits.html" target="_blank" rel="noopener">Credits</a></div>
+  <div class="menuFooter"><button id="together">Play together</button><button class="guide"><svg><use href="#i-book"/></svg>Field guide</button><a href="credits.html" target="_blank" rel="noopener">Credits</a></div>
 </section>
 
 <section id="journal" class="sheet scroll">
@@ -135,6 +135,15 @@
     <a href="credits.html" target="_blank" rel="noopener">Credits</a>
   </div>
 </section>
+<dialog id="duoPanel" aria-labelledby="roomTitle">
+  <header><div class="location">Mara Reserve</div><button id="roomClose" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+  <h2 id="roomTitle">Safari for two</h2>
+  <p>Track the same herds, hunt and take photos. Each ranger gets a truck. The blue dot on the map marks your partner.</p>
+  <p id="roomNote" role="status"></p>
+  <div id="inviteRow" hidden><input id="inviteLink" aria-label="Two-player invitation" readonly><button id="copyInvite">Copy link</button></div>
+  <button class="primary" id="roomStart">Create room</button>
+  <small>Solo progress stays saved. Shared sessions end when the host leaves.</small>
+</dialog>
 <dialog id="replaceSave" aria-labelledby="replaceTitle">
   <h2 id="replaceTitle">Replace your expedition?</h2>
   <p>Your current expedition will end. Your photos, best score and Ridge Run time will stay on this device.</p>
@@ -150,14 +159,14 @@
     <h3>Expeditions</h3>
     <p>Choose Safari to hunt or photograph wildlife. In Explorer your camera replaces the rifle and animals pose no threat. In Ridge Run, drive through each gate in order to set a time.</p>
     <h3>On foot</h3>
-    <p>Drag on the left to walk, or push the stick to the rim to sprint. Swipe on the right to look around. Tap the sight to aim, or slide straight from it to line up a shot. Use + and − to zoom. Tap the large button to fire or take a photo. You can drag while firing.</p>
+    <p>Drag on the left to walk, or push the stick to the rim to sprint. Swipe on the right to look around. Walk with the .500 Magnum. Tap the sight to raise the Marlin .45-70. Swipe with your right thumb to aim and use + and − to zoom. Tap Fire or drag from it and release to shoot. Hold Fire for automatic shots with the raid AR-15.</p>
     <p>The green square on your map marks your truck. Gold dots mark grazing animals. Red dots mean danger. Tap the map to plan a route.</p>
     <p>The dot lights up over a target. Aiming speed and touch aim assist are adjustable in Settings. Assist gives a small nudge when you raise the sight. Move your thumb to take over immediately.</p>
     <h3>Off road</h3>
     <p>Slide left or right to steer. Hold Gas to accelerate. Hold Brake to stop and keep holding to reverse. For tight turns, tap the handbrake. Use the sight to center your view.</p>
     <p>Slow to a crawl before getting out. If the truck gets stuck, pause and choose Recover truck.</p>
     <h3>Keyboard &amp; mouse</h3>
-    <p>Move the mouse to look, right-click to aim, left-click to fire or take a photo. Use the wheel to zoom. Esc pauses the expedition. Remap keys in Settings.</p>
+    <p>Point at a target and left-click to fire or take a photo. Hold right-click for the Marlin scope and use the wheel to zoom. To look around on foot, hold Space and move the mouse, or drag with the middle button. Esc pauses the expedition. Remap keys in Settings.</p>
     <div id="bindings"></div>
     <h3>Standard gamepad</h3>
     <p>Use the sticks to move and look. A enters or exits the truck. Use the right trigger to fire or accelerate, the left to toggle aim or brake. B crouches or activates the handbrake. Y swaps weapons, X reloads and the right bumper toggles binoculars.</p>

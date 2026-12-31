@@ -1,5 +1,7 @@
 # Playtest notes
 
+**[See the current graphics comparison](graphics/README.md)** for camp, wildlife, river and phone views.
+
 ## A Day in the Bush
 
 [Watch the opening film](../docs/film/reserve.mp4) or use the expand icon on the title screen. The 60-second loop uses 20 licensed clips to cover all 17 species in the game. The closing and opening frames are consecutive moments of the same lion portrait. The edit moves from sunrise and grazing animals into a closer encounter with a cheetah, then follows the herds down to water and out into the sunset.
@@ -42,7 +44,7 @@ On an iPhone, check both orientations with Low Power Mode on and off. If Safari 
 4. In Explorer, set a waypoint for Kingfisher Ford. Cross the water, turn around and try it again in rain. Set the time to Night and check the headlamps.
 5. Stop by wildlife, exit and photograph an animal. Open the journal, save and exit, then refresh and continue. Check your album, score and truck location.
 
-## Captured views
+## Archived views from the first overhaul
 
 | Original camp | Updated camp |
 | --- | --- |

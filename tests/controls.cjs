@@ -51,7 +51,16 @@ async function desktop(browser) {
   assert.equal((await step(p)).input.sprint, true);
   await p.keyboard.up('w');
   await p.keyboard.up('Shift');
+  assert.equal(await p.evaluate(() => dbg.gun.kind), 'magnum');
+  await p.mouse.move(840, 300);
+  const checkPointer = async () => {
+    const box = await p.locator('#cross').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - 840) < 1 && Math.abs(box.y + box.height / 2 - 300) < 1);
+  };
+  await checkPointer();
   await p.mouse.down({ button: 'right' });
+  assert.equal(await p.evaluate(() => dbg.gun.kind), 'rifle');
+  await checkPointer();
   assert.ok((await step(p)).aim);
   assert.equal(await p.textContent('#power'), '3×');
   await p.mouse.wheel(0, -100);
@@ -61,6 +70,11 @@ async function desktop(browser) {
   assert.equal((await step(p)).ammo, 4);
   await p.mouse.up({ button: 'right' });
   assert.equal((await step(p)).aim, false);
+  assert.deepEqual(await p.evaluate(() => [dbg.gun.kind, dbg.gun.ammo, dbg.gun.mags.rifle]), [
+    'magnum',
+    5,
+    4,
+  ]);
   await p.keyboard.press('r');
   assert.equal((await step(p, 125)).ammo, 5);
 
@@ -146,6 +160,24 @@ async function mobile(browser, engine) {
   await p.waitForFunction((yaw) => dbg.cam.yaw > yaw + 0.02, before);
   assert.equal((await step(p)).zoom, 4);
   await send(cdp ? 'touchEnd' : 'pointercancel', cdp ? [] : [finger]);
+  // Walk, acquire a target with a drag on Fire, then release it to shoot.
+  const left = { ...(await center(p, 'stick')), id: 6 },
+    right = { ...(await center(p, 'fire')), id: 7 };
+  const startYaw = (await step(p)).yaw;
+  await send(cdp ? 'touchStart' : 'pointerdown', [left]);
+  await send(cdp ? 'touchStart' : 'pointerdown', cdp ? [left, right] : [right]);
+  left.y -= 43;
+  right.x -= 55;
+  await send(cdp ? 'touchMove' : 'pointermove', [left, right]);
+  await p.waitForFunction((y) => dbg.cam.yaw > y + 0.025, startYaw);
+  const both = await step(p, 4);
+  assert.ok(both.input.y > 0.7 && both.aim && both.zoom === 4);
+  assert.equal(both.ammo, 5);
+  await send(cdp ? 'touchEnd' : 'pointerup', [right]);
+  const shot = await step(p);
+  assert.equal(shot.ammo, 4);
+  assert.ok(shot.input.y > 0.7);
+  await send(cdp ? 'touchEnd' : 'pointerup', cdp ? [] : [left]);
   await p.tap('#aim');
   assert.equal((await step(p)).aim, false);
   assert.equal(await p.isVisible('#cross svg'), false);
@@ -196,6 +228,7 @@ async function mobile(browser, engine) {
   await p.tap('#drive');
   assert.equal((await step(p)).driving, false);
   await p.evaluate(() => dbg.startRaid());
+  await p.tap('#swap');
   await p.tap('#aim');
   for (const id of ['aim', 'fire', 'reload', 'swap', 'crouch', 'bino', 'zoomIn', 'zoomOut'])
     await center(p, id);

@@ -1,4 +1,5 @@
 import { addLandmarks } from './landmarks.js';
+import { grassAtlas } from './savanna.js';
 import * as THREE from '../lib/three.module.min.js';
 import { Geo, rnd, rr, seedGeometry } from './geo.js';
 import {
@@ -244,6 +245,7 @@ function updateBatches(p, far, quality) {
     if (b.far) {
       const near = d < lod + (b.m.geometry === b.near ? 6 : 0);
       b.m.geometry = near ? b.near : b.far;
+      b.m.receiveShadow = near && quality !== 'low';
     }
   }
 }
@@ -414,7 +416,7 @@ function scatter(scene) {
   const bark = surface('bark'),
     rockM = surface('rock'),
     limb = (g, pts, col, sides = 8) => g.loft(pts, col, { sides, smooth: 3 });
-  const leaf = foliage(tex.leaves, { sway: 0.006, glow: 0.2 }),
+  const leaf = foliage(tex.leaves, { sway: 0.006, glow: 0.22, canopy: true }),
     shrub = foliage(tex.bush, { sway: 0.012, glow: 0.2 }),
     frond = foliage(tex.fern, { sway: 0.03, glow: 0.15, fade: 120 });
   const tree = (n) => {
@@ -610,7 +612,7 @@ function scatter(scene) {
   instanced(scene, [[[tuft('#93a34e', 1), reedM]]], reeds, { cast: false, tint: 0.25 });
 }
 /** Upright crossed cards. `tile` gives each card's [u, v, width, height] in its sheet; `base` darkens the root. */
-function cards(n, w, h, tile, color, base) {
+function cards(n, w, h, tile, color, base, offset = 0) {
   const g = new Geo(),
     k = C(color);
   for (let i = 0; i < n; i++) {
@@ -628,7 +630,9 @@ function cards(n, w, h, tile, color, base) {
       const [x, y, z, u, v] = q[m],
         b = base + v * (1 - base),
         l = Math.hypot(x * 0.8, 1, z * 0.8);
-      g.p.push(x, y - 0.04, z);
+      // Offset grass crowns to avoid a hard X at ground level when viewed
+      // from above. Each side of the tuft has its own root and silhouette.
+      g.p.push(x + s * offset, y - 0.04, z - c * offset);
       g.n.push((x * 0.8) / l, 1 / l, (z * 0.8) / l);
       g.c.push(k.r * b, k.g * b, k.b * b);
       g.a.push(u0 + (0.01 + u * 0.98) * uw, v0 + (0.005 + v * 0.985) * vh, 1);
@@ -637,23 +641,35 @@ function cards(n, w, h, tile, color, base) {
   return g.build(true);
 }
 const tuft = (color, w) => cards(3, w, w * 0.8, (i) => [i / 4, 0, 0.25, 1], color, 0.62);
-/** Grass follows the player on a wrapping grid, so only newly exposed cells are rebuilt. */
+// Fill the middle distance with wider banks of grass behind the individual tufts.
+// Both rings together use two draws and roughly the original instance budget.
 function buildGrass(scene) {
-  const S = 88,
-    STEP = 1.08,
-    R = 44;
+  const atlas = grassAtlas(tex.grass),
+    near = grassRing(scene, atlas, 70, 1.07, 34, false),
+    far = grassRing(scene, atlas, 52, 4, 98, true);
+  return (q, quality) => {
+    near(q, quality);
+    far(q, quality);
+  };
+}
+
+/** Grass follows the player on a wrapping grid, so only newly exposed cells are rebuilt. */
+function grassRing(scene, atlas, S, STEP, R, far) {
+  const span = far ? 6.7 : 2.05;
   const m = new THREE.InstancedMesh(
-    cards(2, 1.72, 0.94, (i) => [i / 4, 0, 0.25, 1], '#ffffff', 0.56),
-    foliage(tex.grass, { sway: 0.105, fade: R, glow: 0.19, thin: 0.38, grass: true }),
+    cards(2, span, 1, (i) => [i / 4, 0, 0.25, 1], '#ffffff', 0.37, far ? 0.55 : 0.49),
+    foliage(atlas, { sway: 0.082, fade: R, glow: 0.16, grass: true, far }),
     S * S,
   );
   m.frustumCulled = false;
-  m.receiveShadow = true;
+  m.receiveShadow = !far;
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(m);
   const o = new THREE.Object3D(),
     c = new THREE.Color(),
-    tip = C('#f2c465'),
-    lush = C('#839238'),
+    camp = colliders.filter((c) => c.r >= 2 && Math.hypot(c.x, c.z) < 20),
+    tip = C('#e0b562'),
+    lush = C('#879242'),
     seen = new Int32Array(S * S * 2).fill(1e9);
   let lx = 1e9,
     lz = 1e9;
@@ -661,7 +677,7 @@ function buildGrass(scene) {
     // The wrapping coordinates and phase stay fixed across quality changes.
     // Reduce the number of crossed cards per clump on constrained devices.
     m.geometry.setDrawRange(0, quality === 'low' ? 6 : 12);
-    if (Math.hypot(q.x - lx, q.z - lz) < 2.5) return;
+    if (Math.hypot(q.x - lx, q.z - lz) < (far ? 4 : 2.5)) return;
     lx = q.x;
     lz = q.z;
     const ci = Math.round(q.x / STEP),
@@ -678,22 +694,46 @@ function buildGrass(scene) {
           h2 = hash(b + 50, a),
           x = (a + h1) * STEP,
           z = (b + h2) * STEP,
-          w = cover(x, z);
-        const bare =
-            roadDistance(x, z) < 2.6 + h2 * 0.65 ||
-            riverDist(x, z) < 13 ||
-            Math.hypot(x, z) < 13 ||
-            (w > 0.1 && onTrail(x, z)) ||
-            noise(x * 0.16, z * 0.16 + 7) + h2 * 0.25 < 0.15,
-          s = bare ? 0 : 0.67 + h2 * 0.36 + noise(x * 0.07, z * 0.07) * 0.6;
-        o.position.set(x, ground(x, z), z);
-        o.rotation.y = h1 * 20;
-        o.scale.set(s, s * (0.38 + h1 * 0.25 + 0.35 * noise(x * 0.06, z * 0.06)), s);
+          w = cover(x, z),
+          bank = riverDist(x, z),
+          pad = far ? 1.35 : 0,
+          edge = Math.min(roadDistance(x, z) - 2.32, bank - 12.55, Math.hypot(x, z) - 12) - pad,
+          patch = noise(x * 0.16, z * 0.16 + 7),
+          growth = smooth(0.03, 0.71, patch + 0.22 * h2) * smooth(-0.15, 1.45, edge + h1 * 0.45),
+          height = growth * (0.53 + h1 * 0.37 + 0.46 * noise(x * 0.069, z * 0.069)),
+          // Sparse, short tussocks should be narrow, too. Flattening just the
+          // height exposes the shape of the crossed planes along the tracks.
+          width = (1.02 + h2 * 0.31) * Math.min(1, height * 1.22);
+        if (
+          height < (far ? 0.33 : 0.13) ||
+          (w > 0.1 && onTrail(x, z)) ||
+          (x * x + z * z < 625 && camp.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 1.6 + pad))
+        ) {
+          // Collapse hidden cards without a singular transform in the normal shader.
+          o.matrix.makeScale(0.00001, 0.00001, 0.00001).setPosition(x, -100, z);
+          m.setMatrixAt(k, o.matrix);
+          continue;
+        }
+        o.position.set(x, ground(x, z) - (far ? 0.075 : 0.016), z);
+        o.rotation.y = hash(a + 112, b - 38) * Math.PI;
+        o.scale.set(width, height, width);
         o.updateMatrix();
+        // Fit both roots to the local slope while keeping the stems upright.
+        // Do this just once, when a cell wraps into view.
+        const e = o.matrix.elements;
+        for (let axis = 0; axis <= 8; axis += 8) {
+          const dx = e[axis] * 0.5 * span,
+            dz = e[axis + 2] * 0.5 * span;
+          e[axis + 1] = (ground(x + dx, z + dz) - ground(x - dx, z - dz)) / span;
+        }
         m.setMatrixAt(k, o.matrix);
-        const verdant = Math.max(w, smooth(0.34, 0.76, noise(x * 0.041, z * 0.041 + 7)) * 0.74);
-        groundColor(x, z, c).lerp(tip, 0.48).lerp(lush, verdant);
-        m.setColorAt(k, c.multiplyScalar(0.99 + h1 * 0.52));
+        const verdant = Math.max(
+          w,
+          (1 - smooth(14, 32, bank)) * 0.73,
+          smooth(0.28, 0.81, noise(x * 0.054, z * 0.054 + 7)) * 0.82,
+        );
+        groundColor(x, z, c).lerp(tip, 0.56).lerp(lush, verdant);
+        m.setColorAt(k, c.multiplyScalar(0.86 + 0.54 * h2 + 0.22 * patch));
       }
     m.instanceMatrix.needsUpdate = true;
     m.instanceColor.needsUpdate = true;

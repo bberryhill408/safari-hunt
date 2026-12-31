@@ -5,7 +5,7 @@ import { createCamera, lensFov } from '../docs/js/camera.js';
 import { createSight } from '../docs/js/sight.js';
 import { ground } from '../docs/js/world.js';
 
-function setup() {
+function setup(input = {}) {
   const camera = new PerspectiveCamera(60, 16 / 9, 0.15, 1000);
   const man = { p: new Vector3(0, 10, 0), yaw: 0 };
   const gun = { kind: 'rifle', aim: false };
@@ -16,6 +16,7 @@ function setup() {
     gun,
     { driving: false, focus: man.p },
     { fov: 60, motion: 1, distance: 1 },
+    input,
   );
   const tick = (steps = 1) => {
     for (let i = 0; i < steps; i++) cam.move(1 / 60, false, i / 60);
@@ -117,4 +118,24 @@ test('assist rejects hidden, fallen, and terrain-occluded subjects', () => {
   a.root.visible = true;
   a.dead = 1;
   assert.equal(sight.assist(3), null);
+});
+
+test('an off-centre desktop point and shot stay under the cursor through zoom and release', () => {
+  const cursor = { x: 0.43, y: 0.21 };
+  const { camera, cam, gun, tick } = setup({ cursor });
+  const sight = createSight(camera, { all: [] }, { hit: () => null });
+  const point = new Vector3(cursor.x, cursor.y, 0.5).unproject(camera);
+  const direction = point.clone().sub(camera.position).normalize();
+  for (const aiming of [true, false]) {
+    gun.aim = aiming;
+    for (let i = 0; i < 60; i++) {
+      if (i % 10 === 0) cam.zoomBy(1);
+      tick();
+      const { x, y } = point.clone().project(camera);
+      assert.ok(Math.hypot(x - cursor.x, y - cursor.y) < 1e-5);
+      sight.aimAt(0, cursor);
+      assert.ok(sight.ray.d.distanceTo(direction) < 1e-5);
+    }
+  }
+  assert.equal(camera.view.enabled, false);
 });

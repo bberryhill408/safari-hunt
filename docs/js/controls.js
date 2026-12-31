@@ -19,7 +19,7 @@ export function createControls(actions) {
     stick = $('stick'),
     knob = $('knob'),
     root = document.documentElement;
-  const input = { ...blank, touch: matchMedia('(pointer:coarse)').matches };
+  const input = { ...blank, cursor: null, press: null, touch: matchMedia('(pointer:coarse)').matches };
   const contacts = new Map(),
     keys = new Set();
   const playing = () => actions.mode() === 'play';
@@ -33,8 +33,23 @@ export function createControls(actions) {
     padFire = false;
   root.toggleAttribute('data-touch', input.touch);
 
+  // Normalized device coordinates, independent of display density and the renderer's quality setting.
+  function point(e) {
+    const x = clamp((e.clientX / innerWidth) * 2 - 1);
+    const y = clamp(1 - (e.clientY / innerHeight) * 2);
+    input.cursor = { x, y, clientX: e.clientX, clientY: e.clientY };
+    const hud = $('hud');
+    hud.style.setProperty('--aim-x', e.clientX + 'px');
+    hud.style.setProperty('--aim-y', e.clientY + 'px');
+    root.setAttribute('data-mouse', '');
+  }
+  function center() {
+    input.cursor = input.press = null;
+    root.removeAttribute('data-mouse');
+  }
   function touchMode(touch) {
     if (input.touch === touch) return;
+    if (touch) center();
     input.touch = touch;
     root.toggleAttribute('data-touch', touch);
   }
@@ -49,6 +64,7 @@ export function createControls(actions) {
     keys.clear();
     rest();
     mouseDown = padFire = false;
+    center();
     if (heldAim) {
       heldAim = false;
       actions.aim(false);
@@ -61,7 +77,7 @@ export function createControls(actions) {
     if (playing()) actions.pause();
   }
   function lock() {
-    if (!playing() || input.touch || document.pointerLockElement) return;
+    if (!playing() || !actions.driving() || input.touch || document.pointerLockElement) return;
     // Mobile Safari and embedded previews can lack pointer lock. Mouse look
     // remains available with an unlocked cursor over the play area.
     try {
@@ -126,6 +142,8 @@ export function createControls(actions) {
     if (actions.driving() !== before) {
       reset();
       wasDriving = actions.driving();
+      if (wasDriving) lock();
+      else if (document.pointerLockElement === pad) document.exitPointerLock?.();
     }
   }
   const commands = {
@@ -180,15 +198,19 @@ export function createControls(actions) {
   // Mouse buttons use independent down/up events, since pointerdown only
   // fires for the first pressed button during simultaneous aim + fire.
   pad.addEventListener('mousedown', (e) => {
-    if (!playing() || e.button === 1) return;
+    if (!playing()) return;
     e.preventDefault();
     touchMode(false);
-    lock();
-    if (actions.driving()) return;
+    if (actions.driving()) return lock();
+    point(e);
     if (e.button === 2) {
       heldAim = !settings.toggleAim;
       actions.aim(heldAim || !actions.isAiming());
-    } else if (e.button === 0) mouseDown = input.tap = true;
+    } else if (e.button === 0) {
+      // A quick click and flick can both happen between simulation ticks.
+      input.press = input.cursor;
+      mouseDown = input.tap = true;
+    }
   });
   addEventListener('mouseup', (e) => {
     if (e.button === 0) mouseDown = false;
@@ -197,17 +219,35 @@ export function createControls(actions) {
       actions.aim(false);
     }
   });
-  addEventListener('mousemove', (e) => {
-    if (!input.touch && (document.pointerLockElement === pad || e.target === pad))
-      look(e.movementX, e.movementY, 0.59);
+  function mouseMove(e) {
+    if (e.pointerType !== 'mouse' || !playing()) return;
+    if (actions.driving()) {
+      if (!input.touch) look(e.movementX, e.movementY, 0.59);
+      return;
+    }
+    if (contacts.size) return;
+    touchMode(false);
+    point(e);
+    if (e.buttons & 4 || keys.has(bindings.handbrake)) look(e.movementX, e.movementY, 0.59);
+  }
+  pad.addEventListener('pointermove', mouseMove);
+  pad.addEventListener('pointerenter', (e) => {
+    if (playing() && !actions.driving() && !input.touch && e.pointerType === 'mouse') point(e);
+  });
+  pad.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse') mouseDown = false;
+  });
+  addEventListener('resize', () => {
+    if (!input.cursor) return;
+    point(input.cursor);
   });
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === pad;
-    if (locked && !playing()) {
+    if (locked && (!playing() || !actions.driving())) {
       document.exitPointerLock?.();
       return;
     }
-    if (!locked && wasLocked && playing()) pause();
+    if (!locked && wasLocked && playing() && actions.driving()) pause();
     wasLocked = locked;
   });
   let wheel = 0,
@@ -231,7 +271,7 @@ export function createControls(actions) {
     if (playing()) e.preventDefault();
   });
   addEventListener('keydown', (e) => {
-    if ($('preferences').open || e.metaKey || e.altKey || e.repeat) return;
+    if ($('preferences').open || $('duoPanel').open || e.metaKey || e.altKey || e.repeat) return;
     if (e.code === bindings.map && document.body.classList.contains('atlas')) {
       e.preventDefault();
       resume();
@@ -297,7 +337,11 @@ export function createControls(actions) {
       p.type = 'look';
     } else if (['fire', 'gas', 'brake', 'handbrake'].includes(p.type)) {
       target.classList.add('active');
-      if (p.type === 'fire') input.tap = true;
+      if (p.type === 'fire') {
+        // A single-shot trigger releases under the aiming thumb.
+        p.release = !actions.automatic();
+        if (!p.release) input.tap = true;
+      }
     } else {
       command(p.type === 'bino' ? 'binoculars' : p.type);
       return;
@@ -324,7 +368,10 @@ export function createControls(actions) {
     if (!p) return;
     contacts.delete(e.pointerId);
     if (p === joy) rest();
-    if (p.type === 'fire' && e.type === 'pointercancel') input.tap = false;
+    if (p.type === 'fire') {
+      if (e.type === 'pointercancel') input.tap = false;
+      if (p.release && playing() && e.type === 'pointerup') input.tap = true;
+    }
     for (const other of contacts.values()) if (other.target === p.target) return;
     p.target.classList.remove('active');
   }
@@ -359,7 +406,7 @@ export function createControls(actions) {
     'recover',
   ];
   function update(dt) {
-    if (!playing()) return;
+    if (!playing() || $('duoPanel').open) return;
     const driving = actions.driving();
     if (wasDriving !== driving) {
       reset();
@@ -379,7 +426,7 @@ export function createControls(actions) {
       if (p.type === 'gas') gas = true;
       if (p.type === 'brake') brake = true;
       if (p.type === 'handbrake') handbrake = true;
-      if (p.type === 'fire') fire = true;
+      if (p.type === 'fire' && !p.release) fire = true;
     }
     if (driving) y = brake ? -1 : +gas;
     let gp;
@@ -389,6 +436,7 @@ export function createControls(actions) {
     if (gp?.mapping === 'standard') {
       let buttons = 0;
       for (let i = 0; i < gamepadActions.length; i++) if (gp.buttons[i]?.pressed) buttons |= 1 << i;
+      if (input.cursor && (buttons || gp.axes.some((axis) => Math.abs(axis) > 0.15))) center();
       const down = buttons & ~previousButtons;
       previousButtons = buttons;
       if (down & (1 << 9)) return pause();

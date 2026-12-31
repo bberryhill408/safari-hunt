@@ -10,12 +10,50 @@ const baseTangent = Math.tan(Math.PI / 6);
 const lenses = { rifle: [3, 4, 5, 6, 8], ar15: [1.5, 2, 2.5, 3], binoculars: [3, 4, 5, 6, 8, 10] };
 export const lensFov = (power) => (360 / Math.PI) * Math.atan(baseTangent / power);
 
-export function createCamera(camera, man, car, gun, game, settings) {
+export function createCamera(camera, man, car, gun, game, settings, input = {}) {
   const at = new Vector3(),
     eye = new Vector3(),
     fwd = new Vector3();
+  // Off-axis projection keeps the chosen point under a free mouse cursor.
+  // Only zoom changes move the crop. Hovering over a new subject never pans.
+  let shiftX = 0,
+    shiftY = 0,
+    anchor = null,
+    lastZoom = 1;
+  const tangent = (degrees) => Math.tan((degrees * Math.PI) / 360);
+  function project(base, desktop) {
+    const previous = tangent(camera.fov),
+      current = tangent(cam.fov),
+      wide = tangent(base);
+    const extent = Math.max(0, wide - current);
+    if (!desktop || !extent) {
+      shiftX = shiftY = 0;
+      if (camera.view?.enabled) camera.clearViewOffset();
+    } else if (cam.lens) {
+      if (lastZoom !== cam.zoom || !anchor) anchor = input.cursor;
+      shiftX = clamp(shiftX + anchor.x * (previous - current), -extent, extent);
+      shiftY = clamp(shiftY + anchor.y * (previous - current), -extent, extent);
+    } else {
+      // Undo the crop smoothly when lowering the optic, even after a mouse move.
+      const ratio = extent / Math.max(0.00001, wide - previous);
+      shiftX *= ratio;
+      shiftY *= ratio;
+    }
+    lastZoom = desktop ? cam.zoom : 1;
+    if (!desktop || !cam.lens) anchor = null;
+    camera.fov = cam.fov;
+    if (desktop && extent) {
+      const w = camera.aspect;
+      camera.setViewOffset(w, 1, (w * shiftX) / (2 * current), -shiftY / (2 * current), w, 1);
+    } else camera.updateProjectionMatrix();
+  }
   const cam = {
+    cursorRay: new Vector3(),
     reset() {
+      shiftX = shiftY = 0;
+      anchor = null;
+      lastZoom = 1;
+      if (camera.view?.enabled) camera.clearViewOffset();
       Object.assign(cam, {
         yaw: man.yaw,
         pitch: 0.105,
@@ -65,8 +103,10 @@ export function createCamera(camera, man, car, gun, game, settings) {
     },
     move(dt, menu, clock) {
       const portrait = camera.aspect < 1,
-        driving = game.driving;
+        driving = game.driving,
+        desktop = !menu && !driving && !!input.cursor;
       let fov = settings.fov * (portrait ? 1.13 : 1);
+      const base = fov;
       if (menu) {
         // Open the sight line to the horizon and leave space on the left for the title.
         const yaw = 0.29 + 0.27 * Math.sin(clock * 0.09),
@@ -133,7 +173,9 @@ export function createCamera(camera, man, car, gun, game, settings) {
             : gun.aim
               ? 1.65
               : 4.1;
-        cam.dist = damp(cam.dist, dist * (scope ? 1 : settings.distance), driving ? 7 : 16, dt);
+        // Keep the eye fixed while zooming away from centre to avoid parallax.
+        const followDistance = desktop ? 4.1 * settings.distance : dist * (scope ? 1 : settings.distance);
+        cam.dist = damp(cam.dist, followDistance, driving ? 7 : 16, dt);
         cam.side = damp(cam.side, driving ? 0 : cam.shoulder * 0.72, 16, dt);
         const p = cam.pitch - cam.kick * motion,
           s = Math.sin(cam.yaw),
@@ -168,10 +210,8 @@ export function createCamera(camera, man, car, gun, game, settings) {
       if (menu) cam.fov = fov;
       else if (game.driving) cam.fov = damp(cam.fov, fov, 7, dt);
       else cam.fov = Math.exp(damp(Math.log(cam.fov), Math.log(fov), 22, dt));
-      if (Math.abs(camera.fov - cam.fov) > 0.01) {
-        camera.fov = cam.fov;
-        camera.updateProjectionMatrix();
-      }
+      if (Math.abs(cam.fov - fov) < 0.01) cam.fov = fov;
+      if (camera.fov !== cam.fov || (camera.view?.enabled && !desktop)) project(base, desktop);
     },
   };
   cam.reset();

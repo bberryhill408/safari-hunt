@@ -80,7 +80,7 @@ export const noiseMap = { value: noiseTexture() };
 export const tex = {};
 export async function loadScenery() {
   const list = {
-    sky: ['sky.jpg'],
+    sky: ['kloofendal.jpg'],
     soil: ['soil.jpg', 1],
     turf: ['turf.jpg', 1],
     litter: ['litter.jpg', 1],
@@ -174,7 +174,12 @@ const COATS = {
     0,
   ],
   cloth: [
-    `vec2 q=vAux.xy; vec4 n=texture2D(uNoise,q*1.6), n2=texture2D(uNoise,q*14.); float M=step(.5,vAux.z)*step(vAux.z,1.5); col*=mix(1.,.62+.5*n.r+.24*n2.g,M); H=(n.r*.03+n2.g*.0012)*M;`,
+    `vec2 q=vAux.xy; vec4 n=texture2D(uNoise,q*1.6), n2=texture2D(uNoise,q*14.); float M=step(.5,vAux.z)*step(vAux.z,1.5);
+      vec4 stain=texture2D(uNoise,vObj.xz*.22+vObj.y*.04);
+      float fold=sin(49.*q.x+3.*n.r+q.y*1.7)*smoothstep(1.65,2.95,q.y);
+      float oxide=smoothstep(.32,.71,stain.r+.28*stain.a);
+      col*=mix(1.,.48+.48*n.r+.18*n2.g+.18*oxide+.048*fold,M);
+      H=(n.r*.04+n2.g*.0012+.004*fold)*M;`,
     0.9,
     0.15,
   ],
@@ -268,7 +273,7 @@ export function groundMaterial() {
         vec4 a=texture2D(uNoise,p*.021), b=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p*.11);
         vec3 soil=tile2(tSoil,p,m), turf=tile2(tTurf,p,m), lit=tile2(tLit,p,m), mud=texture2D(tMud,p*.3).rgb;
         float g=smoothstep(.3,.62,clamp(vAux.x+(a.r-.5)*1.5+(b.r-.5)*.9+(dot(turf,vec3(.33))-.12),0.,1.));
-        vec3 c=mix(soil*vec3(1.55,1.32,1.05),turf*vec3(1.76,1.62,1.03),g); c=mix(c,lit*vec3(.95,.92,.8),smoothstep(.25,.6,vAux.z+(b.r-.5)*.5)); c=mix(c,mud*vec3(.42,.36,.3),smoothstep(.3,.7,vAux.y+(b.r-.5)*.4));
+        vec3 c=mix(soil*vec3(1.55,1.32,1.05),turf*vec3(1.48,1.39,1.05),g); c=mix(c,lit*vec3(.95,.92,.8),smoothstep(.25,.6,vAux.z+(b.r-.5)*.5)); c=mix(c,mud*vec3(.42,.36,.3),smoothstep(.3,.7,vAux.y+(b.r-.5)*.4));
         float roadDist=texture2D(tRoad,p/${SIZE.toFixed(1)}+.5).r*5.;
         float side=roadDist+(a.r-.5)*.35+(b.r-.5)*.6;
         float width=1.-smoothstep(2.28,3.25,side);
@@ -279,7 +284,7 @@ export function groundMaterial() {
         float stone=smoothstep(.24,.8,vAux.w+.28*(a.r-.5));
         vec3 gravel=tile2(tRock,p,m)*vec3(1.13,.96,.84);
         c=mix(c,gravel,stone*.81);
-        vec3 sand=soil*vec3(1.95,1.41,.98);
+        vec3 sand=soil*vec3(1.67,1.23,.89);
         sand=mix(sand,gravel*1.4,stone*.72);
         sand=mix(sand,turf*vec3(1.32,1.05,.7),center*.42*smoothstep(.32,.66,a.r));
         sand*=1.-.34*rut-.14*center;
@@ -287,9 +292,12 @@ export function groundMaterial() {
         c=mix(c,sand,width*(1.-.52*vAux.y));
         vec3 tint=diffuseColor.rgb/max(dot(diffuseColor.rgb,vec3(.33)),.02);
         float wet=smoothstep(.24,.74,uWet+.44*(a.r-.5)+.16*rut);
-        diffuseColor.rgb=c*mix(vec3(1.),tint,.38*(1.-width))*(.69+.62*a.r)*(1.-.3*vAux.z*(1.-width))*(1.-.35*wet);
+        diffuseColor.rgb=c*mix(vec3(1.),tint,.38*(1.-width))*(.57+.68*a.r)*(1.-.3*vAux.z*(1.-width))*(1.-.35*wet);
         gN=texture2D(tNor,p*.36).xyz*2.-1.;
-        gK*=1.+rut*.35;
+        // Shallow granular relief catches grazing sunlight on the road.
+        vec2 crumb=texture2D(tNor,mat2(.6,.8,-.8,.6)*p*1.12).xy*2.-1.;
+        gN.xy+=crumb*(.53+.32*width)*gK;
+        gK*=1.13+rut*.37;
         mudSheen=max(wet,.58*vAux.y); }`,
       )
       .replace(
@@ -305,41 +313,72 @@ export function groundMaterial() {
 }
 
 /** Alpha-cut foliage that sways in the wind. `fade` hides instances far from the player. */
-export function foliage(tex, { sway = 0.05, fade = 0, glow = 0.3, thin = 1, grass = false } = {}) {
+export function foliage(
+  tex,
+  { sway = 0.05, fade = 0, glow = 0.3, thin = 1, grass = false, far = false, canopy = false } = {},
+) {
   const m = new THREE.MeshLambertMaterial({
     map: tex,
     vertexColors: true,
     side: THREE.DoubleSide,
-    alphaTest: grass ? 0.36 : 0.42,
+    alphaTest: grass ? 0.33 : 0.42,
   });
   m.onBeforeCompile = (s) => {
     if (grass) {
-      // Suppress the dark border picked up by lower mip levels on fine blades.
+      // Preserve fine silhouettes as the atlas mips down. The channels are
+      // linear masks, so remove filtering over transparent black at the edges.
       s.fragmentShader = s.fragmentShader.replace(
         '#include <map_fragment>',
         `
-        vec4 grassMap = texture2D(map,vMapUv);
-        diffuseColor *= vec4(.19+.76*grassMap.rgb,grassMap.a);
+        vec4 blade = texture2D(map,vMapUv);
+        vec2 masks = min(blade.rg / max(.22,blade.a),vec2(1.));
+        diffuseColor.a *= blade.a*(1.+.45*smoothstep(6.,35.,vEye));
+        diffuseColor.rgb *= (.18+.67*masks.r)*mix(vec3(.62,.54,.43),vec3(.97,.95,.86),vMapUv.y);
+        diffuseColor.rgb += masks.g*vec3(.26,.27,.34);
         if (fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584)))) > smoothstep(uC*.2,uC*.4,vEye)) discard;`,
       );
     }
     s.uniforms.sky = weatherLight;
     s.uniforms.uT = time;
     s.uniforms.uP = viewer;
+    s.uniforms.uSun = { value: SUN };
     s.uniforms.uR = reach;
     s.uniforms.uC = peek;
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uT, uR; uniform vec4 sky; uniform vec3 uP; varying float vEye;',
+        '#include <common>\nuniform float uT, uR; uniform vec4 sky; uniform vec3 uP, uSun; varying float vEye;',
       )
       .replace(
         '#include <begin_vertex>',
         `vec3 transformed=position;
       #ifdef USE_INSTANCING
-      vec3 o=instanceMatrix[3].xyz; ${fade ? `transformed*=1.-smoothstep(${(fade * 0.72).toFixed(1)},${fade.toFixed(1)},distance(o.xz,uP.xz)/uR);` : ''}
-      float gust=sin(uT*.7+o.x*.05+o.z*.04)*.5+.9; vec2 w=vec2(sin(uT*1.9+o.x*.7+position.y*.6+position.x),cos(uT*1.5+o.z*.6+position.z));
-      transformed.xz+=w*gust*(1.+sky.z)*${sway.toFixed(3)}*max(position.y,0.);
+      vec3 o=instanceMatrix[3].xyz;
+      ${
+        fade
+          ? `float range=distance(o.xz,uP.xz)/uR;
+             transformed*=1.-smoothstep(${(fade * 0.72).toFixed(1)},${fade.toFixed(1)},range);`
+          : ''
+      }
+      ${far ? 'transformed*=smoothstep(15.,29.,range);' : ''}
+      float gust=sin(uT*1.34-o.x*.37-o.z*.2)*.52+.6;
+      vec2 wind=vec2(.84,.36)*gust+.28*vec2(sin(uT*2.6+o.z+position.y),cos(uT*2.1+o.x+position.x));
+      transformed.xz+=vec2(dot(wind,instanceMatrix[0].xz),dot(wind,instanceMatrix[2].xz))
+        *(1.+sky.z)*${sway.toFixed(3)}*max(transformed.y,0.);
+      ${
+        grass
+          ? `vMapUv.x=vMapUv.x*${far ? '2.' : '1.'}+.25*floor(4.*fract(dot(o.xz,vec2(.73,.569))));
+             float transmission=max(0.,dot(normalize(o-cameraPosition),uSun));
+             vColor.rgb*=1.+vec3(.72,.58,.32)*sky.x*(1.-sky.z)*transmission*transmission*position.y;`
+          : ''
+      }
+      ${
+        canopy
+          ? `float crown=smoothstep(.7,4.9,position.y);
+             float patchLight=sin(position.x*2.9+position.z*3.1+o.x)*sin(position.y*3.2+o.z);
+             vColor.rgb*=mix(vec3(.69,.76,.74),vec3(1.34,1.14,.9),crown)+.13*patchLight;`
+          : ''
+      }
       #endif`,
       )
       .replace('#include <project_vertex>', '#include <project_vertex>\nvEye=length(mvPosition.xyz);');
@@ -361,7 +400,7 @@ export function foliage(tex, { sway = 0.05, fade = 0, glow = 0.3, thin = 1, gras
         `outgoingLight+=diffuseColor.rgb*mix(.09,1.,sky.x)*vec3(1.,.92,.5)*${glow.toFixed(2)};\n#include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `leaf-${grass}-${sway}-${fade}-${glow}-${thin}`;
+  m.customProgramCacheKey = () => `leaf-${grass}-${far}-${canopy}-${sway}-${fade}-${glow}-${thin}`;
   return m;
 }
 
@@ -373,59 +412,66 @@ uniform float uT;
 uniform vec3 uSun;
 uniform vec4 sky;
 vec3 skyColor(vec3 n) {
-  float day=sky.x, amber=sky.y, cloud=sky.z, fog=sky.w;
-  float y=max(n.y,0.), light=max(dot(n,uSun),0.);
+  float daylight=sky.x, amber=sky.y, cloud=sky.z, fog=sky.w;
+  float y=clamp(n.y,0.,1.), light=max(dot(n,uSun),0.);
   vec2 dir=normalize(n.xz+vec2(.00001));
-  float sunward=.5+.5*dot(dir,normalize(uSun.xz));
-  vec2 uv=vec2(.5986+(atan(n.x,-n.z)-atan(uSun.x,-uSun.z))/6.283185,
-               1.-min(acos(clamp(n.y,-1.,1.))/1.76715,.93));
+  float sunward=.5+.5*dot(dir,normalize(uSun.xz+vec2(.00001)));
+
+  // Sample the upper hemisphere of Kloofendal. Separate the cloud cover
+  // from the colour of the photographed sky so the light can change hour by hour.
+  float lat=asin(y)*.6366198;
+  vec2 uv=vec2(.125+atan(n.x,-n.z)*.15915494+uT*.000135,lat*(1.08-.08*lat));
   vec3 photo=texture2D(uSky,uv).rgb;
-  vec3 top=mix(vec3(.059,.278,.59),vec3(.062,.212,.37),amber);
-  vec3 horizon=mix(vec3(1.,.94,.77),mix(vec3(.68,.4,.31),vec3(1.54,.52,.132),sunward),amber);
-  vec3 color=mix(horizon,top,smoothstep(-.082,.43,y));
-  color*=mix(.78,1.3,clamp(dot(photo,vec3(.35)),0.,1.));
-  // Two octaves of moving projected cloud banks, lit along their edges.
+  float white=photo.r/(photo.b+.025);
+  float mass=smoothstep(.44,.93,white)*smoothstep(.14,.37,photo.r);
+  float brightness=smoothstep(.16,.95,photo.r);
+  vec3 zenith=mix(vec3(.016,.123,.31),vec3(.054,.142,.28),amber);
+  vec3 horizon=mix(vec3(.68,.83,1.04),mix(vec3(.7,.49,.43),vec3(1.9,.74,.19),sunward),amber);
+  vec3 air=mix(horizon,zenith,1.-exp(-6.55*y));
+  vec3 base=mix(vec3(.22,.3,.39),vec3(.22,.18,.23),amber);
+  vec3 edge=mix(vec3(2.25,2.12,1.93),vec3(2.3,1.12,.49),amber);
+  vec3 vapour=mix(base,edge,brightness*brightness);
+  vapour+=pow(light,12.)*vec3(1.,.78,.55)*(.35+.85*brightness);
+  vec3 color=mix(air,vapour,mass*smoothstep(.012,.105,y));
+  // A second, lower cloud layer carries the storm front.
   vec2 flow=dir*(1.-y)*.14/(y+.12)+vec2(.0018,.0006)*uT;
-  vec4 cumulus=texture2D(uNoise,flow);
-  float curls=texture2D(uNoise,flow*3.7-.001*uT).r;
-  float bank=cumulus.r+.33*curls+cloud*.23;
-  float mass=smoothstep(.69,.86,bank)*smoothstep(.065,.3,y);
-  vec3 rim=mix(vec3(1.,.96,.85),vec3(1.7,.81,.36),amber);
-  vec3 base=mix(vec3(.64,.7,.76),vec3(.42,.33,.35),amber);
-  vec3 vapour=mix(rim,base,smoothstep(.72,.94,bank));
-  color=mix(color,vapour,mass*.88);
-  color=mix(color,vec3(.32,.41,.51)*(.56+.78*cumulus.r),cloud*.91);
-  vec3 midnight=mix(vec3(.065,.102,.18),vec3(.006,.012,.047),smoothstep(0.,.52,y));
-  if (day < .999) {
+  float rainCloud=texture2D(uNoise,flow).r;
+  color=mix(color,vec3(.25,.34,.43)*(.4+.72*rainCloud+.5*brightness),cloud*.90);
+  vec3 midnight=mix(vec3(.065,.102,.18),vec3(.004,.011,.036),smoothstep(0.,.52,y));
+  if (daylight < .999) {
     vec2 starsUV=vec2(atan(n.x,-n.z)*84.,asin(clamp(n.y,-1.,1.))*84.);
     float star=texture2D(uNoise,(floor(starsUV)+.5)/256.).g;
     float sparkle=1.-smoothstep(.025,.15,length(fract(starsUV)-.5));
-    midnight+=sparkle*smoothstep(.954,1.,star)*(1.-cloud)*smoothstep(.13,.32,y)*1.6;
+    midnight+=sparkle*smoothstep(.954,1.,star)*(1.-cloud)*(1.-mass)*smoothstep(.13,.32,y)*1.6;
   }
-  color=mix(midnight,color,day);
-  vec3 disc=mix(vec3(.4,.61,.99)*.13,mix(vec3(1.),vec3(1.,.52,.15),amber),day);
-  color+=disc*(pow(light,14.)*.38+pow(light,105.)*1.6+pow(light,500.)*2.1
-               +smoothstep(.99958,.99981,light)*7.)*(1.-cloud)*(1.-.65*mass);
+  color=mix(midnight,color,daylight);
+  vec3 radiance=mix(vec3(.4,.61,.99)*.14,mix(vec3(1.,.95,.8),vec3(1.,.55,.2),amber),daylight);
+  color+=radiance*(pow(light,10.)*.17+pow(light,85.)*.88+pow(light,680.)*2.3
+            +smoothstep(.99982,.99995,light)*16.)*(1.-cloud)*(1.-.72*mass);
 
-  // Three angular ridgelines. Direction rather than world coordinates avoids
-  // a seam at the panorama wrap and keeps distant silhouettes parallax free.
-  if(y<.23) {
-    vec4 ridge=texture2D(uNoise,dir*1.56);
-    vec4 crag=texture2D(uNoise,dir*6.9);
-    float farY=.024+ridge.r*.155+crag.r*.03+ridge.a*.028;
-    float midY=.019+ridge.a*.104+crag.a*.021;
-    float nearY=.011+ridge.b*.004+ridge.b*.021+crag.r*.022+ridge.r*.035;
-    float valley=clamp(1.-smoothstep(.01,.15,y),0.,1.);
-    vec3 haze=mix(vec3(.078,.12,.2),mix(horizon,vec3(.55,.61,.65),cloud),day);
-    vec3 rock=mix(vec3(.017,.039,.078),mix(vec3(.14,.21,.27),vec3(.3,.166,.134),amber*sunward),day);
-    vec3 ranges=mix(rock,haze,.4+.2*valley+.05*ridge.a);
-    color=mix(color,ranges,1.-smoothstep(farY-.001,farY+.001,y));
-    color=mix(color,mix(rock,haze,.12+.23*valley+.08*ridge.r),1.-smoothstep(midY-.001,midY+.001,y));
-    color=mix(color,mix(rock,haze,.13*valley),1.-smoothstep(nearY-.001,nearY+.001,y));
-    color=mix(color,haze,(1.-smoothstep(0.,.09,y))*.72);
+  // Lower overlapping ridges, with warm sunlit faces and cool recessed slopes.
+  // A broken, hazy treeline hides the edge of the playable terrain.
+  if(y<.16) {
+    vec4 folds=texture2D(uNoise,dir*1.19), spurs=texture2D(uNoise,dir*5.6);
+    vec4 detail=texture2D(uNoise,dir*vec2(13.,9.)+vec2(0.,y*1.3));
+    float farY=.01+folds.r*.067+spurs.r*.025+detail.a*.011;
+    float midY=.008+folds.a*.048+spurs.a*.016+detail.r*.009;
+    float nearY=.004+folds.r*.023+spurs.r*.016+detail.g*.007;
+    vec3 haze=mix(vec3(.065,.107,.177),mix(horizon,vec3(.55,.61,.65),cloud),daylight);
+    vec3 rock=mix(vec3(.015,.028,.065),mix(vec3(.075,.127,.175),vec3(.19,.116,.099),amber*sunward),daylight);
+    float slope=.05+folds.r*.06+detail.r*.047+detail.a*.055;
+    float glow=pow(light,12.)*.21*(1.-cloud);
+    vec3 farRock=mix(rock,haze,.32+slope+glow);
+    vec3 midRock=mix(rock,haze,.12+slope+glow*.8);
+    vec3 thicket=mix(rock,haze,slope*.71+.016*detail.r);
+    color=mix(color,farRock,1.-smoothstep(farY-.001,farY+.001,y));
+    color=mix(color,midRock,1.-smoothstep(midY-.0008,midY+.0008,y));
+    color=mix(color,thicket,1.-smoothstep(nearY-.0005,nearY+.0005,y));
+    color=mix(color,haze,(1.-smoothstep(0.,.07,y))*.46);
   }
-  return mix(color,mix(vec3(.08,.12,.19),vec3(.45,.5,.53),day),fog*.91);
-}`;
+  return mix(color,mix(vec3(.08,.12,.19),vec3(.45,.5,.53),daylight),fog*.91);
+}
+`;
 const skyUniforms = () => ({
   uNoise: noiseMap,
   uSky: { value: tex.sky },
@@ -449,41 +495,9 @@ export function skyMaterial() {
     }`,
   });
 }
+import { createRiver } from './river.js';
 export function waterMaterial() {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {}]),
-    vertexShader: `varying vec3 w; varying vec2 u; attribute vec2 uv2x;
-      #include <fog_pars_vertex>
-      void main(){u=uv2x;w=position;vec4 mvPosition=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mvPosition;
-      #include <fog_vertex>
-      }`,
-    fragmentShader:
-      SKY +
-      `varying vec3 w; varying vec2 u; uniform vec3 wader;
-      #include <fog_pars_fragment>
-      void main(){ vec2 p=w.xz; vec4 a=texture2D(uNoise,p*.045+vec2(.006,.021)*uT),b=texture2D(uNoise,p*.13+vec2(-.018,.034)*uT),c=texture2D(uNoise,p*.021-vec2(0.,.008)*uT);
-      vec3 V=normalize(cameraPosition-w); float far=1./(1.+distance(cameraPosition,w)*.03);
-      vec3 n=normalize(vec3((a.r-.5)*.55+(b.r-.5)*.7*far,1.,(a.a-.5)*.4+(b.a-.5)*.6*far));
-      vec2 offset=p-wader.xz;
-      float radius=length(offset);
-      float ripple=sin(radius*12.-uT*5.)*(1.-smoothstep(.35,2.65,radius));
-      n=normalize(n+vec3(offset.x,0.,offset.y)*ripple*.16);
-      float F=.055+.85*pow(1.-max(dot(n,V),0.),4.); vec3 r=reflect(-V,n); r.y=abs(r.y)+.02; r=normalize(r); vec3 refl=skyColor(r)*vec3(.62,.66,.66);
-      float bank=1.-smoothstep(.30,.47,abs(u.x-.5)); refl=mix(vec3(.13,.17,.07),refl,smoothstep(.02,.2,r.y+(a.r-.5)*.12+bank*.12));
-      vec3 deep=mix(vec3(.17,.15,.07),vec3(.035,.085,.07),bank)*(.8+.5*c.r); vec3 col=mix(deep,refl,clamp(F*1.1,0.,1.)); col*=mix(.32,1.,sky.x); col+=vec3(1.,.8,.5)*pow(max(dot(r,uSun),0.),240.)*3.*(1.-sky.z)*sky.x;
-      float foam=smoothstep(.36,.42,abs(u.x-.5)+(b.r-.5)*.09)*smoothstep(.5,.75,b.a); col=mix(col,vec3(.75,.7,.58),foam*.35);
-      gl_FragColor=vec4(col,mix(.72,.94,bank));
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-      #include <fog_fragment>
-    }`,
-    onBeforeCompile(s) {
-      Object.assign(s.uniforms, skyUniforms(), { wader: viewer });
-    },
-  });
+  return createRiver(SKY, skyUniforms(), viewer, tex.soil);
 }
 /** Soft dark discs that ground objects where real shadows are too faint. */
 export function contactMaterial() {
