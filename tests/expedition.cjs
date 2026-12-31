@@ -101,6 +101,17 @@ const engine = process.argv.includes('--webkit') ? webkit : chromium;
       d.startRaid();
       ticks(120);
       check(d.raid.active && d.gun.kind === 'ar15', 'raid');
+      const aim = () =>
+        document
+          .getElementById('aim')
+          .dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }));
+      aim();
+      check(d.cam.lens === 'ar15' && d.cam.zoom === 1.5, 'raid sight');
+      tap('Digit1');
+      check(d.cam.lens === 'rifle' && document.body.classList.contains('scoped'), 'scope after swap');
+      tap('Digit2');
+      check(!document.body.classList.contains('scoped'), 'scope cleared on swap');
+      aim();
       for (const guard of d.raid.alive) guard.kill();
       ticks(1);
       d.pause();
@@ -144,6 +155,24 @@ const engine = process.argv.includes('--webkit') ? webkit : chromium;
           localStorage.getItem('mara.photo.elephant')?.startsWith('data:image/jpeg;base64,'),
         'photograph saved',
       );
+      // Verify a shot against the same skinned subject the sight identifies.
+      d.pause();
+      d.quit();
+      d.start();
+      aim();
+      ticks(30);
+      const zebra = d.animals.all.find((a) => a.kind === 'zebra');
+      const [y, z] = zebra.model.body;
+      zebra.root.rotation.set(0, 0, 0);
+      zebra.tilt.rotation.set(0, 0, 0);
+      zebra.root.visible = true;
+      zebra.p.copy(d.camera.position).addScaledVector(d.camera.getWorldDirection(d.man.p.clone()), 6);
+      zebra.p.y -= y * zebra.scale;
+      zebra.p.z -= z * zebra.scale;
+      const hp = zebra.hp;
+      check(d.aimAt().hit?.a === zebra, 'zebra under scope');
+      d.shoot();
+      check(zebra.hp < hp && d.gun.ammo === 4, 'scope hit matches dot');
       return { points, renderer: d.renderer.info.render, drawBuffer: d.renderer.domElement.width };
     });
     console.log(engine.name(), result);

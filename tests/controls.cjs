@@ -53,6 +53,10 @@ async function desktop(browser) {
   await p.keyboard.up('Shift');
   await p.mouse.down({ button: 'right' });
   assert.ok((await step(p)).aim);
+  assert.equal(await p.textContent('#power'), '3×');
+  await p.mouse.wheel(0, -100);
+  await p.waitForFunction(() => dbg.cam.zoom === 4);
+  assert.equal(await p.textContent('#power'), '4×');
   await p.mouse.click(680, 380);
   assert.equal((await step(p)).ammo, 4);
   await p.mouse.up({ button: 'right' });
@@ -102,11 +106,10 @@ async function mobile(browser, engine) {
   await p.tap('#aim');
   assert.equal((await step(p)).aim, true);
   await p.tap('#zoomIn');
-  assert.ok((await step(p)).zoom > 1);
+  assert.equal((await step(p)).zoom, 4);
+  assert.equal(await p.textContent('#power'), '4×');
+  assert.ok(await p.isVisible('#cross svg'));
   await p.tap('#aim');
-  await p.tap('#drive');
-  assert.ok((await step(p)).driving);
-  const initial = (await step(p)).yaw;
   const cdp = engine === chromium && (await p.context().newCDPSession(p));
   async function send(type, points) {
     if (cdp) {
@@ -134,6 +137,21 @@ async function mobile(browser, engine) {
       );
     }
   }
+  // A thumb can raise the scope and steer it in the same gesture.
+  const before = (await step(p)).yaw;
+  const finger = { ...(await center(p, 'aim')), id: 1 };
+  await send(cdp ? 'touchStart' : 'pointerdown', [finger]);
+  finger.x -= 36;
+  await send(cdp ? 'touchMove' : 'pointermove', [finger]);
+  await p.waitForFunction((yaw) => dbg.cam.yaw > yaw + 0.02, before);
+  assert.equal((await step(p)).zoom, 4);
+  await send(cdp ? 'touchEnd' : 'pointercancel', cdp ? [] : [finger]);
+  await p.tap('#aim');
+  assert.equal((await step(p)).aim, false);
+  assert.equal(await p.isVisible('#cross svg'), false);
+  await p.tap('#drive');
+  assert.ok((await step(p)).driving);
+  const initial = (await step(p)).yaw;
   const points = [
     { ...(await center(p, 'stick')), id: 2 },
     { ...(await center(p, 'gas')), id: 3 },
@@ -146,6 +164,8 @@ async function mobile(browser, engine) {
   points[0].x += 55;
   points[2].x += 42;
   await send(cdp ? 'touchMove' : 'pointermove', points);
+  // Chromium can coalesce the final pointermove until the next display frame.
+  await p.waitForFunction((yaw) => Math.abs(dbg.cam.yaw - yaw) > 0.1, initial);
   const moving = await step(p, 16);
   assert.ok(moving.input.x > 0.9 && moving.input.y > 0.9 && moving.speed > 0);
   assert.ok(Math.abs(moving.yaw - initial) > 0.1);

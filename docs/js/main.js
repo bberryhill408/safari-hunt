@@ -124,8 +124,8 @@ scene.add(hunter.root, truck.root);
 const man = { p: hunter.root.position, yaw: 0, speed: 0, phase: 0, hp: 100, calm: 0, y: 0 };
 const car = { p: truck.root.position, yaw: 0, v: 0, steer: 0, spin: 0, vy: 0, y: 0, pitch: 0, roll: 0 };
 const WEAPONS = {
-    rifle: { name: 'Rifle', mag: 5, wait: 0.85, hurt: 110, head: 300, reload: 1.9, kick: 0.035, fov: 24 },
-    ar15: { name: 'AR-15', mag: 30, wait: 0.1, hurt: 36, head: 120, reload: 1.7, kick: 0.011, fov: 36 },
+    rifle: { name: 'Rifle', mag: 5, wait: 0.85, hurt: 110, head: 300, reload: 1.9, kick: 0.035 },
+    ar15: { name: 'AR-15', mag: 30, wait: 0.1, hurt: 36, head: 120, reload: 1.7, kick: 0.011 },
   },
   RAID = 7;
 const gun = {
@@ -226,6 +226,8 @@ let warned = 0,
 function equip(k) {
   if (gun.kind === k && hunter.gun.visible) return;
   gun.kind = k;
+  cam.correction = null;
+  updateLens();
   gun.autoReload = gun.reload = 0;
   gun.wait = 0.35;
   hunter.hold(k);
@@ -276,6 +278,7 @@ const controls = createControls({
     }
   },
   shoulder() {
+    cam.correction = null;
     cam.shoulder *= -1;
   },
   binoculars() {
@@ -285,7 +288,8 @@ const controls = createControls({
     if (game.driving) cam.short = !cam.short;
   },
   zoom(delta) {
-    if (gun.aim || gun.optics) cam.zoom = clamp(cam.zoom + delta * 0.5, 1, 3);
+    cam.zoomBy(delta);
+    updateLens();
   },
   swap(kind) {
     if (raid.active && !game.driving) {
@@ -326,8 +330,7 @@ const drawMap = createMinimap($('map'), game, car, cam, animals, raid, trial, at
 let mapT = 0;
 const sight = createSight(camera, animals, raid),
   ray = sight.ray;
-const aimAt = () =>
-  sight.aimAt(settings.assist && document.documentElement.hasAttribute('data-touch') ? 0.34 : 0.11);
+const aimAt = () => sight.aimAt(0.11);
 const motion = interpolator([
   truck.root,
   hunter.root,
@@ -526,6 +529,7 @@ function end(a) {
 }
 function pause() {
   if (mode !== 'play') return;
+  cam.correction = null;
   mode = 'pause';
   controls.reset();
   document.exitPointerLock?.();
@@ -586,7 +590,7 @@ function optics(on) {
   if (on && game.driving) return;
   if (on) aim(false);
   gun.optics = on;
-  cam.zoom = 1;
+  updateLens();
   document.body.classList.toggle('binoculars', on);
   hud();
 }
@@ -709,9 +713,15 @@ function hud() {
         ? 'Reloading'
         : `${gun.spec.name} ${gun.ammo} / ${gun.spec.mag}`;
 }
+function updateLens() {
+  document.body.classList.toggle('scoped', cam.lens === 'rifle');
+  $('power').textContent = cam.lens ? cam.zoom + '×' : '';
+  $('aim').setAttribute('aria-pressed', String(!!cam.lens));
+}
 function aim(on) {
-  cam.zoom = 1;
   gun.aim = on && !game.driving;
+  cam.correction = gun.aim && input.touch && settings.assist ? sight.assist(cam.zoom, cam.now) : null;
+  updateLens();
   $('aim').classList.toggle('on', gun.aim);
   document.body.classList.toggle('aiming', gun.aim);
 }
@@ -772,7 +782,7 @@ function shoot() {
     setTimeout(() => sfx.bolt(), 330);
   }
   const flash = hunter.gun.flash;
-  flash.visible = true;
+  flash.visible = cam.lens !== 'rifle';
   flash.material.rotation = Math.random() * 6;
   setTimeout(() => (flash.visible = false), 45);
   const { hit, far } = aimAt(),
@@ -781,10 +791,12 @@ function shoot() {
   trace.position.copy(from).lerp(end, 0.5);
   trace.lookAt(end);
   trace.scale.z = from.distanceTo(end);
-  trace.visible = true;
+  trace.visible = cam.lens !== 'rifle';
   trace.userData.t = 0.09;
-  cam.kick = Math.min(0.05, cam.kick + W.kick);
-  cam.shake = Math.max(cam.shake, auto ? 0.05 : 0.12);
+  cam.correction = null;
+  const stability = gun.aim ? (1 - man.duck * 0.35) / cam.zoom : 1;
+  cam.kick = Math.min(0.05, cam.kick + W.kick * stability);
+  cam.shake = Math.max(cam.shake, (auto ? 0.05 : 0.12) * stability);
   if (hit?.foe) {
     puff(end, '#7a1f16');
     sfx.hit();
@@ -947,19 +959,21 @@ function updateHud() {
     $('objective').textContent = raid.active
       ? 'Evade the raid  ·  ' + raid.alive.length + ' left'
       : log.objective(game.explorer, kills);
-  const h = !game.driving && (gun.optics || gun.aim || game.explorer) ? aimAt().hit : null;
+  $('hp').style.transform = 'scaleX(' + man.hp / 100 + ')';
+  $('hpbar').classList.toggle('low', man.hp < 35);
+}
+function updateSight() {
+  const h = !game.driving && (cam.lens || game.explorer) ? aimAt().hit : null;
   $('cross').classList.toggle('hot', !!h);
-  $('target').textContent = h ? (h.a?.spec.name || 'Poacher') + '  ·  ' + Math.round(h.t) + ' m' : '';
-  if (game.crouch && !game.driving && !h && !gun.optics) {
+  let label = h ? (h.a?.spec.name || 'Poacher') + '  ·  ' + Math.round(h.t) + ' m' : '';
+  if (game.crouch && !game.driving && !h && !cam.lens) {
     const track = tracks.nearest(man.p);
     if (track) {
       const dir = labels[((Math.round((-track.yaw * 4) / Math.PI) % 8) + 8) % 8];
-      $('target').textContent =
-        track.name + ' prints · ' + dir + ' · ' + Math.floor(clock - track.t) + 's ago';
+      label = track.name + ' prints · ' + dir + ' · ' + Math.floor(clock - track.t) + 's ago';
     }
   }
-  $('hp').style.transform = 'scaleX(' + man.hp / 100 + ')';
-  $('hpbar').classList.toggle('low', man.hp < 35);
+  if ($('target').textContent !== label) $('target').textContent = label;
 }
 function updatePlay(dt) {
   controls.update(dt);
@@ -1001,7 +1015,11 @@ function updatePlay(dt) {
     else startRaid();
   }
   if ((man.calm -= dt) < 0 && man.hp < 100) man.hp = Math.min(100, man.hp + 6 * dt);
-  game.zoom = gun.aim || gun.optics;
+  game.zoom = cam.lens ? cam.zoom : 0;
+  if (game.zoom) {
+    game.aimX = Math.sin(cam.yaw);
+    game.aimZ = Math.cos(cam.yaw);
+  }
   game.speed = game.driving ? Math.abs(car.v) : man.speed;
   if ((saveIn -= dt) < 0) {
     saveIn = 5;
@@ -1028,7 +1046,8 @@ function step(dt) {
   if (mode === 'play' && !game.trial) tracks.update(dt, clock, game.focus, sky.rain);
   poseHunter(dt, mode, clock);
   cam.move(dt, mode === 'menu', clock);
-  hunter.root.visible = mode !== 'menu' && !gun.optics && (game.driving || cam.now > 0.96);
+  hunter.root.visible =
+    mode !== 'menu' && cam.lens !== 'rifle' && !gun.optics && (game.driving || cam.now > 0.96);
   if (mode === 'play') {
     if (!game.driving) {
       if (gun.optics || game.explorer) {
@@ -1036,10 +1055,12 @@ function step(dt) {
       } else if (input.tap || gun.fire) shoot();
     }
     input.tap = false;
+    if (cam.lens || game.explorer) updateSight();
     if ((mapT -= dt) <= 0) {
       mapT = 0.1;
       drawMap();
       updateHud();
+      if (!cam.lens && !game.explorer) updateSight();
       soundscape(0.1, game.driving, car, sky, riverDist(game.focus.x, game.focus.z));
     }
   }
@@ -1162,7 +1183,9 @@ function frame(now) {
   const t = performance.now(),
     alpha = simulation.advance(raw),
     work = performance.now() - t;
-  motion.render(alpha, draw);
+  // Render the same camera and poses that produced the sight reading this tick.
+  if (cam.lens) draw();
+  else motion.render(alpha, draw);
   metrics(raw, work);
 }
 addEventListener('resize', resize);

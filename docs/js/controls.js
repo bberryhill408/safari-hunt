@@ -210,11 +210,20 @@ export function createControls(actions) {
     if (!locked && wasLocked && playing()) pause();
     wasLocked = locked;
   });
+  let wheel = 0,
+    wheelTime = 0;
   pad.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
-      command(e.deltaY < 0 ? 'zoomIn' : 'zoomOut');
+      if (!playing() || !actions.isAiming() || !e.deltaY) return;
+      // Trackpad deltas arrive as many small events per physical gesture.
+      if (e.timeStamp - wheelTime > 160 || wheel * e.deltaY < 0) wheel = 0;
+      wheelTime = e.timeStamp;
+      wheel += e.deltaMode ? Math.sign(e.deltaY) * 60 : e.deltaY;
+      if (Math.abs(wheel) < 36) return;
+      command(wheel < 0 ? 'zoomIn' : 'zoomOut');
+      wheel = 0;
     },
     { passive: false },
   );
@@ -281,6 +290,11 @@ export function createControls(actions) {
         stick.classList.add('on');
         moveStick(e.clientX, e.clientY);
       } else p.type = 'look';
+    } else if (p.type === 'aim') {
+      command('aim');
+      if (!actions.isAiming()) return;
+      // The same thumb can raise and steer the sight without lifting.
+      p.type = 'look';
     } else if (['fire', 'gas', 'brake', 'handbrake'].includes(p.type)) {
       target.classList.add('active');
       if (p.type === 'fire') input.tap = true;
@@ -299,7 +313,8 @@ export function createControls(actions) {
     if (!p || !playing()) return;
     if (p.type === 'stick') moveStick(e.clientX, e.clientY);
     else if (p.type === 'look' || p.type === 'fire') {
-      look(e.clientX - p.x, e.clientY - p.y, 1.36);
+      const gain = actions.isAiming() ? Math.min(1.35, 470 / innerHeight) : 1.36;
+      look(e.clientX - p.x, e.clientY - p.y, gain);
       p.x = e.clientX;
       p.y = e.clientY;
     }
@@ -398,7 +413,10 @@ export function createControls(actions) {
       }
       const rx = dead(gp.axes[2], 0.12),
         ry = dead(gp.axes[3], 0.12);
-      if (rx || ry) look(rx, ry, 590 * dt);
+      if (rx || ry) {
+        const fine = actions.isAiming() ? 0.25 + 0.75 * Math.min(1, Math.hypot(rx, ry)) : 1;
+        look(rx, ry, 590 * dt * fine);
+      }
     }
     if (dx) x = dx;
     if (dy) y = dy;

@@ -244,6 +244,58 @@ body:not(.menu) #menu, body:not(.play) #hud, body.paused #hud, body:not(.paused)
 }
 #cross::after { transform: rotate(90deg) }
 #cross.hot::before, #cross.hot::after { background: linear-gradient(#ff643e 29%, transparent 29% 71%, #ff643e 71%) }
+/* The etched reticle scales with the short edge. Its dot stays pixel-sized. */
+#glass {
+  inset: 0; opacity: 0; pointer-events: none;
+  background: radial-gradient(circle closest-side, transparent 64%, #35231624 82%, #0a100fd9 89%,
+    #090e0e 90%, #080f0ef2 92%, #0e1614e6 100%);
+  transition: opacity .14s ease-out;
+}
+.scoped #glass { opacity: 1 }
+#cross svg { display: none }
+.scoped #cross {
+  width: 88vmin; height: 88vmin; margin: 0; transform: translate(-50%, -50%);
+  background: none; filter: none; color: #121917;
+}
+.scoped #cross svg {
+  display: block; width: 100%; height: 100%; stroke-width: 1.05;
+  filter: drop-shadow(0 0 1px #fff8);
+}
+.aiming #cross::before {
+  height: 5px; width: 5px; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 1px #0e1916, 0 0 5px #121510aa;
+}
+.aiming #cross.hot::before { background: #ff4c21; box-shadow: 0 0 0 1px #330d04, 0 0 7px #ff571c }
+.aiming #cross::after { display: none }
+.aiming:not(.scoped) #cross {
+  background: none; box-shadow: 0 0 0 1.5px #fff9; border-radius: 50%;
+}
+#reading { display: contents }
+#target, #power { position: absolute }
+#power {
+  top: calc(50% + 16vmin); left: calc(50% + 9vmin);
+  padding: 4px 7px; font: bold 12px var(--mono); letter-spacing: .03em;
+  color: var(--gold); background: #101915cc; border-radius: 4px;
+}
+#power:empty { display: none }
+.scoped #reading {
+  display: flex; align-items: center; left: 50%; top: var(--top); transform: translateX(-50%);
+  background: #101915e8; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px;
+}
+.scoped #reading :is(#power,#target) {
+  position: static; transform: none; background: none; padding: 0; line-height: 1.2;
+}
+.scoped #reading #target:not(:empty) {
+  margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--line);
+}
+html:not([data-touch]) .scoped #drive {
+  left: var(--left); transform: none; bottom: var(--bottom); background: var(--glass); color: var(--ivory);
+}
+@media (max-width: 520px) {
+  .scoped #reading { top: calc(50% - 53vmin) }
+}
+.scoped #objective, .scoped #heading { visibility: hidden }
+@media (prefers-reduced-motion: reduce) { #glass { transition: none } }
 #marker { opacity: 0; background: linear-gradient(45deg,transparent 47%,white 47% 53%,transparent 53%), linear-gradient(-45deg,transparent 47%,white 47% 53%,transparent 53%) }
 #marker.on { animation: pop .36s }
 #marker.dead { filter: sepia(1) saturate(14) hue-rotate(-45deg) }

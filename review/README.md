@@ -54,8 +54,15 @@ On an iPhone, check both orientations with Low Power Mode on and off. If Safari 
 
 The camp captures use a 1000 × 590 Chromium viewport. The original runs its normal frame loop. The updated capture uses manually advanced ticks and the initial desktop quality setting. The renderer reported 358 draw calls and 452,692 triangles for the original truck view and 262 calls and 317,139 triangles for the new view. Camera framing, scenery and animal placement differ. These are individual scene counts. Frame rate, battery use and sustained device performance require separate measurements.
 
+## Rifle sight
+
+![The rifle scope at 4× with a zebra 28 metres away](scope.jpg)
+
+This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Use the wheel or + and − to zoom. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+
 ## Automated coverage
 
+- The aiming tests cover alignment, magnification, touch assist, manual override and cover. Browser tests check mouse wheel zoom, sliding from the sight button, swapping sights during a raid, and a scoped shot against an animal model.
 - The chassis tests exercise steering response, suspension, brake-to-reverse, tyre contact, handbrake slip, surface changes, collision response, recovery, and repeated driving at 30, 60, 90 and 120 Hz render schedules.
 - A steering controller follows all four road paths with solid scenery, both river crossings and the 18 timed gates enabled. Other tests check sight lines, camera interpolation, weather, save validation and journal progress.
 - Playwright runs keyboard and mouse input, mobile layouts, touch cancellation, simultaneous steering and gas, recovery, pause, restart and Continue. Chromium uses multi-touch input. WebKit uses taps and scripted pointer sequences for simultaneous contacts.
@@ -64,6 +71,7 @@ The camp captures use a 1000 × 590 Chromium viewport. The original runs its nor
 ## On-device checks still needed
 
 - [ ] In iPhone Safari, try both orientations with the browser bars visible and hidden. Check reachability around the home indicator and camera cutout, then mirror the layout.
+- [ ] Slide from the sight button while walking. Check 3× and 8× zoom, then turn off Touch aim assist and compare precise adjustments.
 - [ ] Steer while holding gas. Release one thumb, drag a finger off a button, rotate the device, background Safari and return. Check for stuck input, unwanted scrolling or duplicated audio.
 - [ ] Turn on **Settings → Show performance**. Compare Auto and Low during a ten-minute drive through rain, river crossings and dense vegetation. Record the device, iOS version, frame times, sharpness, battery and heat.
 - [ ] Verify the journal after closing and reopening Safari. Check photo downloads and resume audio after a call or screen lock.
