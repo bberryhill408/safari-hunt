@@ -74,6 +74,7 @@ async function run(engine) {
       assert.deepEqual(errors, []);
       // A blocked media file must leave a readable static title screen.
       await page.route('**/film/reserve.mp4', (route) => route.abort());
+      await page.route('**/api/film.mp4', (route) => route.abort());
       await page.reload({ waitUntil: 'domcontentloaded' });
       await click('#filmToggle');
       await page.waitForSelector('#watchFilm', { state: 'hidden' });

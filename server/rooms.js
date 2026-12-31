@@ -83,8 +83,47 @@ export function validFrame(f, host) {
     f.herd.every((a) => vector(a, 8) || (vector(a, 11) && a[8] > 0 && a[8] <= 2))
   );
 }
+// The static host sometimes answers byte ranges with the complete MP4.
+// WebKit requires 206 even for its initial two-byte capability check. Keep
+// the common full-body request streaming and slice only when necessary.
+export async function film(request, assets) {
+  if (request.method !== 'GET' && request.method !== 'HEAD')
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  const url = new URL('/film/reserve.mp4', request.url);
+  const range = request.headers.get('Range');
+  const source = await assets.fetch(new Request(url, { headers: range ? { Range: range } : {} }));
+  if (source.status !== 200) return source;
+  const size = Number(source.headers.get('Content-Length'));
+  const headers = new Headers({
+    'Accept-Ranges': 'bytes',
+    'Content-Type': 'video/mp4',
+    'Cache-Control': 'private, no-store',
+  });
+  if (size) headers.set('Content-Length', String(size));
+  if (request.method === 'HEAD') {
+    await source.body?.cancel();
+    return new Response(null, { headers });
+  }
+  if (!range) return new Response(source.body, { headers });
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
+  if (size && range === 'bytes=0-') {
+    headers.set('Content-Range', 'bytes 0-' + (size - 1) + '/' + size);
+    return new Response(source.body, { status: 206, headers });
+  }
+  const file = await source.blob();
+  const total = file.size;
+  const start = match?.[1] ? Number(match[1]) : Math.max(0, total - Number(match?.[2]));
+  const end = match?.[1] && match[2] ? Math.min(total - 1, Number(match[2])) : total - 1;
+  if (!match || !Number.isSafeInteger(start) || start > end) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + total } });
+  }
+  headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + total);
+  headers.set('Content-Length', String(end - start + 1));
+  return new Response(file.slice(start, end + 1, 'video/mp4'), { status: 206, headers });
+}
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === '/api/film.mp4' && env.ASSETS) return film(request, env.ASSETS);
     if (new URL(request.url).pathname === '/api/rooms') return rooms(request, env.DB);
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
   },
