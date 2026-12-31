@@ -1157,7 +1157,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = last ? (now - last) / 1000 : 0;
   last = now;
-  if (mode === 'pause' || document.hidden || lost || raw <= 0) return;
+  // The menu has its own film. Avoid rendering a second, invisible scene behind it.
+  if (mode === 'pause' || mode === 'menu' || document.hidden || lost || raw <= 0) return;
   const t = performance.now(),
     alpha = simulation.advance(raw),
     work = performance.now() - t;

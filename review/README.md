@@ -1,5 +1,27 @@
 # Playtest notes
 
+## A Day in the Bush
+
+[Watch the opening film](../docs/film/reserve.mp4) or use the expand icon on the title screen. The 60-second loop uses 20 licensed clips to cover all 17 species in the game. The closing and opening frames are consecutive moments of the same lion portrait. The edit moves from sunrise and grazing animals into a closer encounter with a cheetah, then follows the herds down to water and out into the sunset.
+
+| Landscape | Portrait |
+| --- | --- |
+| ![Giraffe framed on the right of the menu](film-landscape.jpg) | <img alt="Giraffe above the portrait menu" src="film-portrait.jpg" width="146"> |
+
+The [credits](../docs/credits.html) list the filmmakers, timecodes and links to the source clips. The [Pexels License](https://www.pexels.com/license/) covers the source material. The game ships an edited, color-graded film and a matching poster. Both are served locally. There is no audio track or third-party streaming dependency.
+
+### Cinematography references
+
+- For deep landscape reveals, the starting point was Dean Cundey's discussion of keeping background action legible in daylight in [American Cinematographer on Jurassic Park](https://theasc.com/article/jurassic-park-when-dinosaurs-rule-the-box-office/).
+- For the transition from isolated animals to a moving herd, see [Definition on tracking shots for African Cats](https://definitionmagazine.com/features/putting-a-cineflex-on-a-tracking-vehicle/).
+- For the quiet moments around the waterhole and the close portraits, see [RED's interview with the filmmakers of The Elephant Queen](https://www.reddigitalcinema.com/news/the-elephant-queen).
+
+### Playback checks
+
+The H.264 file is 1280 × 720 at 24 fps. Its index precedes the media data for progressive playback. On phones the crop changes with the shot. The expanded view shows the entire frame. The game stops the film when an expedition begins and skips rendering the hidden 3D scene while the menu is open. Automated tests cover muted inline playback, pause, looping, expanded view, returning to the menu, reduced motion and a failed video request in Chromium and WebKit.
+
+On an iPhone, check both orientations with Low Power Mode on and off. If Safari blocks autoplay, the Play button should start the film. Try starting a drive before the film has finished downloading.
+
 ## Start with the truck
 
 1. Choose **Ridge Run**. Accelerate gently and steer through the first two gates. Cross onto grass, then return to the road. Watch the surface readout and try a handbrake turn.

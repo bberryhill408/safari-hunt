@@ -2,17 +2,19 @@
 
 Drive the tracks of the Mara Reserve, photograph 17 species or head out on a hunt. The game runs in a WebGL 2 browser on desktop and mobile. The HTML, modules, Three.js library, textures and models are served from `docs/`. There is no runtime package installation or build step.
 
-![The expedition truck at sunrise](review/title.jpg)
+![The title screen with a close-up of a lion](review/title.jpg)
+
+**A Day in the Bush** plays behind the menu while the reserve loads. Choose **View film** (the expand icon on smaller screens) to watch without the menu. Tap the picture or press Escape to return. You can start playing as soon as the game is ready. The loop is silent. Reduced motion and supported data-saving preferences start on the poster. Press Play to opt in.
 
 ## Play locally
 
 From the repository root, start a local server.
 
 ```sh
-python3 -m http.server 8090 --bind 127.0.0.1 -d docs
+python3 tools/serve.py
 ```
 
-Open [localhost:8090](http://127.0.0.1:8090/). For a phone on a trusted local network, bind to `0.0.0.0` and open the computer's LAN address on port 8090 in Safari. The existing Netlify configuration publishes only `docs/`. Keep the asset paths and [credits](docs/credits.html) together when hosting elsewhere.
+Open [localhost:8090](http://127.0.0.1:8090/). For a phone on a trusted local network, use `python3 tools/serve.py --bind 0.0.0.0` and open the computer's LAN address on port 8090 in Safari. The local server supports byte ranges for iOS video playback. The existing Netlify configuration publishes only `docs/`. Keep the asset paths and [credits](docs/credits.html) together when hosting elsewhere.
 
 ## Pick a route
 
@@ -56,12 +58,13 @@ tools_dir=$(mktemp -d)
 npm install --prefix "$tools_dir" playwright
 "$tools_dir/node_modules/.bin/playwright" install chromium webkit
 export NODE_PATH="$tools_dir/node_modules"
+node tests/cinema.cjs
 node tests/controls.cjs
 node tests/expedition.cjs
 node tests/expedition.cjs --webkit
 ```
 
-Set `GAME_URL` to change the local server URL. Use `CHROMIUM_PATH` or `WEBKIT_PATH` to override Playwright's browser executables. Browser tests load `?debug&manual` to advance fixed ticks and render selected frames. The normal game uses requestAnimationFrame. See the [test notes and device checklist](review/README.md).
+Set `GAME_URL` to change the local server URL. Use `CHROMIUM_PATH` or `WEBKIT_PATH` to override Playwright's browser executables. The cinema test checks the opening independently of the 3D engine. The other browser tests load `?debug&manual` to advance fixed ticks and render selected frames. The normal game uses requestAnimationFrame. See the [test notes and device checklist](review/README.md).
 
 ## Where to tune the game
 
