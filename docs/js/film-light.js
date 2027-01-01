@@ -40,7 +40,7 @@ uniform vec2 pixel;
 uniform vec3 disk;
 uniform vec4 sky;
 uniform mat4 inverseView, inverseLens;
-uniform float clock, subjectDepth;
+uniform float clock, subjectDepth, focusWeight;
 vec3 positionAt(vec2 uv){
   vec4 p=inverseLens*vec4(uv*2.-1.,textureLod(depth,uv,0.).x*2.-1.,1.);
   return p.xyz/p.w;
@@ -89,9 +89,9 @@ void main(){
   vec3 p=positionAt(st);
   float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
   vec3 c=texture2D(source,st).rgb;
-  float blur=subjectDepth>0. ? smoothstep(5.,max(16.,subjectDepth*.31),-p.z-subjectDepth)
+  float blur=subjectDepth>0. ? focusWeight*smoothstep(10.,max(30.,subjectDepth*.48),-p.z-subjectDepth)
                              *(1.-smoothstep(.022,.071,inverseLens[1][1])) : 0.;
-  if(blur>.08) c=backdrop(c,blur*min(3.2,.0036/pixel.y));
+  if(blur>.08) c=backdrop(c,blur*min(1.65,.0018/pixel.y));
   else if(-p.z*min(1.,inverseLens[1][1]*1.732)<44.) c*=1.-contact(p,noise);
   if(-p.z<395.) {
     vec3 world=(inverseView*vec4(p,1.)).xyz;
@@ -188,6 +188,7 @@ export function createFilmLight(renderer, scene, camera) {
     sky: weatherLight,
     grain: noiseMap,
     subjectDepth: { value: 0 },
+    focusWeight: { value: 0 },
     clock: time,
     inverseView: { value: camera.matrixWorld },
     inverseLens: { value: camera.projectionMatrixInverse },
@@ -250,8 +251,17 @@ export function createFilmLight(renderer, scene, camera) {
     if (focus) {
       v.copy(focus).applyMatrix4(camera.matrixWorldInverse);
       const height = -v.z / camera.projectionMatrix.elements[5];
-      if (Math.abs(v.x) < height * camera.aspect + 4 && Math.abs(v.y) < height + 6)
+      // The ground anchor can be on a neighbouring member of the herd.
+      // Keep that whole group in focus instead of pulsing the blur as
+      // an animal crosses the edge of the sight.
+      if (v.z < 0) {
+        const projection = camera.projectionMatrix.elements;
+        const x = v.x + (v.z * projection[8]) / projection[0];
+        const y = v.y + (v.z * projection[9]) / projection[5];
+        const edge = Math.max(Math.abs(x) - height * camera.aspect, Math.abs(y) - height - 2);
+        params.focusWeight.value = Math.min(1, Math.max(0, (18 - edge) / 8));
         params.subjectDepth.value = -v.z;
+      }
     }
     v.copy(SUN).transformDirection(camera.matrixWorldInverse);
     const shining = v.z < -0.35 ? weatherLight.value.x * (1 - weatherLight.value.z) : 0;

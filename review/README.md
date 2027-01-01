@@ -2,6 +2,19 @@
 
 **[See the current graphics comparison](graphics/README.md)** for camp, wildlife, river and phone views.
 
+## Zooming through a herd
+
+The two adult giraffes and the calf are staged at 110, 118 and 126 metres. The camera, animal locations, weather and time of day are identical across each pair. The first row shows Chromium at 25×. The second row shows the first WebKit frame after requesting 1× from 35× on an 844 × 390 touch viewport.
+
+| [Previous build](https://github.com/bberryhill408/safari-hunt/commit/6545d407eee60e19b2af400ec64a4bf699d008b8) | Updated scope |
+| --- | --- |
+| ![Two rigid necks cross at 25×](graphics/giraffes-before.jpg) | ![The heads turn independently and the scope rim hides the rest of the scene](graphics/giraffes-after.jpg) |
+| ![The old lens immediately widens to 12.1× and the readout already says 1×](graphics/giraffes-reverse-before.jpg) | ![The new lens eases out to 30.3× with all three giraffes still detailed](graphics/giraffes-reverse-after.jpg) |
+
+In this replay a jump request from 3× to 25× used to reach 5.78× in one simulation tick. It now reaches 3.46× on that tick. At [35× in WebKit](graphics/giraffes-phone.jpg), panning across the three animals keeps the same area of grass and shadows in view. The earlier build moved that area eight metres in one frame. The animals can still pass in front of one another along a shared line of sight.
+
+Run `node tests/herd-zoom.cjs` with the game served on port 8090 and Playwright installed. Set `PC=1` for desktop Chromium, `CAPTURE=/tmp/herd` to save screenshots, or `GAME_URL` to check another build. This test sets the requested magnification directly, steps the game at 60 Hz and checks the displayed power, crosshair alignment, model detail and ground focus. The separate controls and tracking tests exercise gestures and moving animals. These are browser checks. Device frame rate and physical trackpad response still need on-device testing.
+
 ## Operator and sprint
 
 The images below show the actual skinned character from the game. Both versions use the same studio camera and lighting to make the differences easy to see. The [WebKit landscape run](graphics/operator-play.jpg) and [portrait view](graphics/operator-phone.jpg) show the operator at gameplay scale in camp.

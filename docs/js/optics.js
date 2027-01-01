@@ -10,17 +10,25 @@ export function opticFocus() {
     anchored = false;
   const portraits = [];
   const candidates = [];
-  return function focus(camera, animals, zoom) {
-    for (const a of portraits) a.mesh.geometry = a.model.geos[a.near ? 'near' : 'far'];
-    portraits.length = candidates.length = 0;
-    const scale = camera.projectionMatrix.elements[5];
-    if (zoom < 2 || scale < 4) {
+  return function focus(camera, animals, zoom, cursor) {
+    candidates.length = 0;
+    const projection = camera.projectionMatrix.elements;
+    const scale = projection[5];
+    // Hold the local ground grid through small zoom reversals. The same
+    // glass covers the short dimension of a portrait viewport.
+    const glassScale = scale * Math.min(1, camera.aspect);
+    if (zoom < (anchored ? 1.55 : 2) || glassScale < (anchored ? 2.6 : 3.35)) {
+      for (const a of portraits) a.mesh.geometry = a.model.geos[a.near ? 'near' : 'far'];
+      portraits.length = 0;
       previous = null;
       anchored = false;
       return null;
     }
     camera.updateMatrixWorld();
     const view = camera.matrixWorldInverse;
+    // The lens follows the free cursor inside the off-axis camera crop.
+    const axisX = (projection[8] + (cursor?.x ?? 0)) / projection[0];
+    const axisY = (projection[9] + (cursor?.y ?? 0)) / projection[5];
     let subject;
     let best = Infinity;
     for (const a of animals) {
@@ -31,12 +39,15 @@ export function opticFocus() {
       const depth = -sample.z;
       if (depth <= 0) continue;
       const radius = a.scale * Math.max(a.length * 0.52, a.model.height * 0.62);
-      const field = depth / scale;
-      const offset = Math.hypot(sample.x, sample.y);
-      if (offset > field * Math.max(1, camera.aspect) * 1.12 + radius) continue;
+      const field = depth / glassScale;
+      const offset = Math.hypot(sample.x - depth * axisX, sample.y - depth * axisY);
+      if (offset > field * 1.14 + radius) continue;
       const score = offset / (field + radius) + depth * 0.0003 - (previous === a ? 0.12 : 0);
-      if (a.near && a.model.geos.portrait && radius > 0.15 * field) {
-        a.detailScore = score + (field / radius) * 0.28;
+      const detailed = portraits.includes(a);
+      if (a.near && a.model.geos.portrait && radius > (detailed ? 0.095 : 0.125) * field) {
+        // A close contest for the fourth slot shouldn't toggle two meshes
+        // every frame as neighbouring animals trade places.
+        a.detailScore = score + (field / radius) * 0.25 - (detailed ? 0.16 : 0);
         candidates.push(a);
       }
       if (score < best && radius > 0.085 * field) {
@@ -46,18 +57,28 @@ export function opticFocus() {
     }
     // Cap the extra vertices even where multiple herds cross.
     candidates.sort((a, b) => a.detailScore - b.detailScore);
-    for (let i = 0; i < Math.min(4, candidates.length); i++) {
+    candidates.length = Math.min(4, candidates.length);
+    for (const a of portraits) {
+      if (!candidates.includes(a)) a.mesh.geometry = a.model.geos[a.near ? 'near' : 'far'];
+    }
+    portraits.length = 0;
+    for (let i = 0; i < candidates.length; i++) {
       const a = candidates[i];
       a.mesh.geometry = a.model.geos.portrait;
       portraits.push(a);
     }
     // Keep scenery anchored during a miss, or a pan between neighbours.
     // Otherwise the grass cells and shadows disappear at the edge of the lens.
-    if (subject && (!anchored || previous === subject || center.distanceToSquared(subject.p) > 12.25)) {
-      center.copy(subject.p);
+    if (subject) {
+      // One 36 m shadow tile covers a whole group. Leave it in place
+      // while crossing nearby bodies. Follow runners at the edge of its
+      // central region without a jump to the centre of each new animal.
+      const distance = center.distanceTo(subject.p);
+      if (!anchored || distance > 16) center.copy(subject.p);
+      else if (distance > 9) center.lerp(subject.p, (distance - 9) / distance);
       anchored = true;
+      previous = subject;
     }
-    previous = subject;
     return anchored ? center : null;
   };
 }

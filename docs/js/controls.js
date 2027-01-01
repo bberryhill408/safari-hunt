@@ -361,9 +361,11 @@ export function createControls(actions) {
   document.addEventListener(
     'wheel',
     (e) => {
-      if (!playing() || input.touch || contacts.size) return;
+      if (!playing()) return;
+      // A browser can report both a pinch and a Ctrl-wheel for one gesture.
+      // Consume the duplicate too, or the page can scale around the scope.
       e.preventDefault();
-      if (gestureScale !== null) return;
+      if (input.touch || contacts.size || gestureScale !== null) return;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
       // Chromium and Firefox encode trackpad pinch as a Ctrl-wheel stream.
       if (e.ctrlKey) {
@@ -619,7 +621,7 @@ export function createControls(actions) {
       wasDriving = driving;
     }
     if ((edgeX || edgeY) && !captured() && input.mouseLook) {
-      look(edgeX * 950, edgeY * 420, mouseGain * Math.sqrt(actions.scopePower()) * dt);
+      look(edgeX * 950, edgeY * 420, mouseGain * Math.sqrt(actions.visiblePower()) * dt);
     }
     const pressed = (key, alt) => keys.has(bindings[key]) || keys.has(alt);
     const dx = +pressed('moveRight', 'ArrowRight') - pressed('moveLeft', 'ArrowLeft');
@@ -649,7 +651,7 @@ export function createControls(actions) {
       if (scoped && !pinch && canSteer(p)) {
         const settled = Math.abs(p.pendingX) + Math.abs(p.pendingY) < 0.08;
         drag(p, settled ? 1 : -Math.expm1(-dt * 54));
-        steerScope(p, actions.scopePower(), innerWidth, innerHeight, dt);
+        steerScope(p, actions.visiblePower(), innerWidth, innerHeight, dt);
         sweep = p.pan;
         tilt = p.tilt * (settings.invert ? -1 : 1);
       }

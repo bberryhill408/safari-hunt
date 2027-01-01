@@ -26,7 +26,8 @@ export function coatMaterial(material, noise, model, name, hair = false) {
   const params = new Vector4(scale, nap, model.body[0] * 0.62, name === 'elephant' ? 1 : bare ? 0.58 : 0.22);
   const previous = material.onBeforeCompile;
   const mane = name === 'lion' && hair;
-  const key = material.customProgramCacheKey() + (mane ? '|mane' : '');
+  const giraffe = name === 'giraffe';
+  const key = material.customProgramCacheKey() + (mane ? '|mane' : giraffe ? '|giraffe' : '');
   material.customProgramCacheKey = () => key + '|wildlife';
   material.onBeforeCompile = (s, renderer) => {
     previous.call(material, s, renderer);
@@ -73,7 +74,21 @@ export function coatMaterial(material, noise, model, name, hair = false) {
         float pigment=(patchTone.r-.5)*.32+(patchTone.a-.5)*.21;
         diffuseColor.rgb*=clamp(1.+pigment+relief*.69,.42,1.6)*(1.-.23*soil);
         diffuseColor.rgb+=vec3(.018,.010,.004)*soil*patchTone.a;
-        diffuseColor.rgb*=mix(.74,1.,vCoat.w);`,
+        diffuseColor.rgb*=mix(.74,1.,vCoat.w);
+        ${
+          giraffe
+            ? `
+          // Shade the patched sockets with a dark iris and a filtered catchlight.
+          vec2 iris=vec2((bindP.z-1.482)/.054,(bindP.y-4.665)/.033);
+          float lid=length(vec2(iris.x,iris.y-.19*iris.x));
+          float margin=max(.11,fwidth(lid)*.56);
+          float eye=(1.-smoothstep(1.-margin,1.+margin,lid))*smoothstep(.084,.11,abs(bindP.x));
+          vec3 brown=mix(vec3(.006,.004,.003),vec3(.062,.029,.009),smoothstep(.4,.83,lid));
+          diffuseColor.rgb=mix(diffuseColor.rgb,brown,eye);
+          float glint=1.-smoothstep(.02,.155+margin*.3,length(iris-vec2(.24,.28)));
+        `
+            : ''
+        }`,
         )
         .replace(
           '#include <roughnessmap_fragment>',
@@ -117,6 +132,7 @@ export function coatMaterial(material, noise, model, name, hair = false) {
           outgoingLight+=tips*directionalLights[0].color*sheen*(.046+.32*nap)
             *(wrap+behind*.48)*(1.+relief)*vCoat.w*(1.-soil*.7);
         #endif
+        ${giraffe ? `outgoingLight+=eye*glint*vec3(.26,.29,.32)/(1.+margin*margin*9.);` : ''}
         #include <opaque_fragment>`,
         );
   };

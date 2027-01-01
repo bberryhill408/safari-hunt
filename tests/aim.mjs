@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Object3D, PerspectiveCamera, Vector3, Ray, Sphere } from '../docs/lib/three.module.min.js';
 import { createCamera, lensFov } from '../docs/js/camera.js';
 import { createSight } from '../docs/js/sight.js';
+import { fixedClock, TICK } from '../docs/js/simulation.js';
 import { ground } from '../docs/js/world.js';
 
 function setup(input = {}) {
@@ -241,5 +242,81 @@ test('desktop turns depend on distance moved, independent of event batching', ()
     cam.look(1800, 0);
     for (let i = 0; i < 180; i++) cam.look(-10, 0);
     assert.ok(Math.abs(cam.yaw - start) < 1e-10);
+  }
+});
+
+test('large zoom requests and reversals keep the displayed power continuous and the crosshair fixed', () => {
+  for (const input of [{ mouseLook: true }, { touch: true }]) {
+    const { cam, camera, gun, tick } = setup(input);
+    for (const aspect of [1.34, 390 / 844]) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      gun.aim = true;
+      cam.setZoom(3);
+      tick(60);
+      const point = camera.position.clone().addScaledVector(camera.getWorldDirection(new Vector3()), 118);
+      for (const [target, ticks] of [
+        [25, 40],
+        [35, 22],
+        [1, 6],
+        [35, 5],
+        [1, 42],
+        [35, 42],
+      ]) {
+        cam.setZoom(target);
+        for (let i = 0; i < ticks; i++) {
+          const before = cam.visibleZoom;
+          tick();
+          const power = cam.visibleZoom;
+          const projected =
+            camera.projectionMatrix.elements[5] / Math.sqrt(3) / (input.touch ? Math.min(1, aspect) : 1);
+          assert.ok(Math.abs(projected - power) < 1e-5);
+          assert.ok(
+            Math.abs(Math.log(power / before)) < 0.144,
+            'one step jumped from ' + before + ' to ' + power,
+          );
+          assert.ok(Math.abs(power - target) <= Math.abs(before - target) + 1e-6, 'wrong direction');
+          assert.ok(point.clone().project(camera).setZ(0).length() < 1e-6);
+        }
+        if (ticks >= 22) assert.ok(Math.abs(cam.visibleZoom - target) < 0.001);
+      }
+    }
+  }
+});
+
+test('a long frame catches up the simulation without skipping through the zoom', () => {
+  const { cam, gun, tick } = setup({ touch: true });
+  gun.aim = true;
+  cam.setZoom(3);
+  tick(60);
+  let count = 0;
+  const loop = fixedClock((dt, ticks) => {
+    count++;
+    cam.move(dt, false, count * dt, ticks);
+  });
+  for (const target of [35, 1]) {
+    cam.setZoom(target);
+    for (let frame = 0; frame < 24; frame++) {
+      const power = cam.visibleZoom;
+      loop.advance(8 * TICK);
+      assert.ok(Math.abs(Math.log(cam.visibleZoom / power)) < 0.287);
+    }
+    assert.ok(Math.abs(cam.visibleZoom - target) < 0.001);
+  }
+  assert.equal(count, 384);
+});
+
+test('a thumb correction still moves the sight during a fast zoom in', () => {
+  const { cam, gun, tick } = setup({ touch: true });
+  gun.aim = true;
+  tick(60);
+  cam.setZoom(35);
+  for (let i = 0; i < 24; i++) {
+    const start = cam.yaw;
+    const before = cam.visibleZoom;
+    cam.dragScope(6, 0, 390);
+    const pixels = (start - cam.yaw) * before * Math.sqrt(3) * 195;
+    assert.ok(Math.abs(pixels - 6) < 0.001);
+    tick();
   }
 });

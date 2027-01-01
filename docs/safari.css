@@ -249,7 +249,7 @@ html:not([data-touch]) .play #pad { cursor: none }
 /* Optional free cursor mode moves the sight to the mouse. */
 [data-mouse] #cross { left: var(--aim-x); top: var(--aim-y) }
 [data-mouse] #glass {
-  background: radial-gradient(circle 50vmin at var(--aim-x) var(--aim-y), transparent 64%, #35231624 82%, #0a100fd9 89%, #090e0e 90%, #080f0ef2 92%, #0e1614e6 100%);
+  background: radial-gradient(circle 50vmin at var(--aim-x) var(--aim-y), transparent 64%, #35231624 82%, #0a100fd9 89%, #090e0e 90%, #080f0e 92%, #101614 100%);
 }
 [data-mouse] :not(.scoped).play #target {
   left: clamp(102px, var(--aim-x), 100% - 102px);
@@ -260,7 +260,7 @@ html:not([data-touch]) .play #pad { cursor: none }
 #glass {
   inset: 0; opacity: 0; pointer-events: none;
   background: radial-gradient(circle closest-side, transparent 64%, #35231624 82%, #0a100fd9 89%,
-    #090e0e 90%, #080f0ef2 92%, #0e1614e6 100%);
+    #090e0e 90%, #080f0e 92%, #101614 100%);
   transition: opacity .14s ease-out;
 }
 .scoped #glass { opacity: 1 }

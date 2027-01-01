@@ -2,6 +2,39 @@ import { MathUtils } from '../lib/three.module.min.js';
 const { smoothstep } = MathUtils;
 const tails = new Set(['zebra', 'cheetah', 'lion', 'lioness', 'leopard']);
 
+// Both packed giraffe meshes have open eye sockets. Find the boundary
+// of each socket in rest space, then close it with the existing vertices.
+// Sharing the rim keeps the patch attached during skinning and subdivision.
+function closeSockets(geo) {
+  const p = geo.attributes.position,
+    indices = geo.index.array;
+  const rim = new Map();
+  const socket = (i) => Math.abs(p.getY(i) - 4.665) < 0.026 && Math.abs(p.getZ(i) - 1.482) < 0.032;
+  for (let i = 0; i < indices.length; i++) {
+    const a = indices[i],
+      b = indices[i % 3 === 2 ? i - 2 : i + 1];
+    if (!socket(a) || !socket(b)) continue;
+    if (!rim.delete(b * p.count + a)) rim.set(a * p.count + b, [a, b]);
+  }
+  const next = new Map(rim.values());
+  const faces = [];
+  for (const start of next.keys()) {
+    const ring = [];
+    let v = start;
+    while (next.has(v)) {
+      ring.push(v);
+      const to = next.get(v);
+      next.delete(v);
+      v = to;
+    }
+    if (v === start) for (let i = 2; i < ring.length; i++) faces.push(start, ring[i], ring[i - 1]);
+  }
+  if (faces.length) {
+    geo.setIndex([...indices, ...faces]);
+    geo.groups[0].count += faces.length;
+  }
+}
+
 // Keep joint indices 0–10 compatible with the packed models. Add secondary
 // joints in rest space, before the skeleton and its inverse matrices exist.
 export function extendRig(kind, model) {
@@ -14,8 +47,16 @@ export function extendRig(kind, model) {
   };
   joint(0, [0, height, z]);
   const elephant = kind === 'elephant';
+  const giraffe = kind === 'giraffe';
   const tail = tails.has(kind);
-  if (elephant) {
+  if (giraffe) {
+    // The packed model attaches the entire neck and muzzle to a single
+    // shoulder pivot. Share a curved neck and independent poll across LODs.
+    joint(9, [0, 3.98, 0.58]);
+    joint(12, [0, 4.59, 1.21]);
+    joint(13, [0.118, 4.755, 1.29]);
+    joint(13, [-0.118, 4.755, 1.29]);
+  } else if (elephant) {
     // The model has the tail raised, with the tuft bound to the pelvis.
     // Pivot at the bend below the rump so the tuft can hang and swish.
     model.joints[10] = [0, 1.94, -2.36];
@@ -28,6 +69,7 @@ export function extendRig(kind, model) {
     joint(10, [x, y - height * 0.19, t - model.length * 0.13]);
   }
   for (const geo of [model.geos.near, model.geos.far]) {
+    if (giraffe) closeSockets(geo);
     const { position: p, skinIndex: j, skinWeight: w, uv } = geo.attributes;
     if (kind === 'lion' && geo.groups[1]) {
       // Fan the crown and part the locks above the shoulders. Leave roots
@@ -57,7 +99,13 @@ export function extendRig(kind, model) {
       const x = p.getX(i),
         y = p.getY(i),
         depth = p.getZ(i);
-      if (elephant && (j.getX(i) === 10 || (depth < -2.27 && y > 1.65 && y < 2.16))) {
+      if (giraffe && y > 3.45) {
+        const along = (y - 3.2) * 0.79 + (depth - 0.2) * 0.615;
+        if (Math.abs(x) > 0.155 && y > 4.71 && depth < 1.46) {
+          between(i, 13, x > 0 ? 14 : 15, smoothstep(Math.abs(x), 0.155, 0.246));
+        } else if (along > 1.38) between(i, 12, 13, smoothstep(along, 1.38, 1.82));
+        else if (along > 0.48) between(i, 9, 12, smoothstep(along, 0.48, 1.38));
+      } else if (elephant && (j.getX(i) === 10 || (depth < -2.27 && y > 1.65 && y < 2.16))) {
         between(i, 0, 10, smoothstep(-depth, 2.29, 2.54));
       } else if (elephant && depth > 1.76 && depth < 2.69 && y < 1.84 && (y < 0.96 || Math.abs(x) < 0.32)) {
         // The lower trunk curls back toward the front feet. Keep both tusks
@@ -95,7 +143,26 @@ export function secondaryMotion(a, time) {
   const breath = Math.sin(time * (elephant ? 1.36 : 2.45) * a.temper + Math.sin(time * 0.73) * 0.31);
   bones[11].scale.x = 1 + breath * (0.015 + 0.011 * moving);
   bones[11].scale.y = 1 + breath * 0.009;
-  if (elephant) {
+  if (a.kind === 'giraffe') {
+    // Browse at canopy height. A turn of the head shouldn't whip the
+    // entire neck through neighbouring animals or the centre of the lens.
+    const browse = a.graze * (1 - moving);
+    const nod = Math.sin(time * 1.03) * 0.017;
+    const stride = Math.sin(a.phase) * moving;
+    a.head.rotation.x = -0.172 + 0.088 * browse + 0.079 * moving + nod + 0.026 * stride;
+    a.head.rotation.y = 0.041 * Math.sin(time * 0.54);
+    bones[12].rotation.x = -0.113 + 0.079 * browse - 0.026 * stride;
+    bones[12].rotation.y = 0.055 * Math.sin(time * 0.54 - 0.48);
+    bones[13].rotation.x =
+      0.24 - 0.072 * browse + 0.035 * Math.sin(time * 0.81) + 0.02 * browse * Math.sin(time * 3.3);
+    bones[13].rotation.y = (0.26 - 0.18 * moving) * Math.sin(time * 0.67 + 0.64 * Math.sin(time * 0.3));
+    bones[13].rotation.z = 0.061 * Math.cos(time * 0.87);
+    for (let i = 0; i < 2; i++) {
+      const flick = Math.max(0, Math.sin(time * (1.57 + 0.18 * i) + i * 2.8)) ** 14;
+      bones[14 + i].rotation.y = (i ? 1 : -1) * (0.085 + 0.43 * flick);
+      bones[14 + i].rotation.z = (i ? 1 : -1) * 0.22 * flick;
+    }
+  } else if (elephant) {
     const flap = Math.pow(Math.max(0, Math.sin(time * 1.71 + 0.45 * Math.sin(time * 0.91))), 5);
     const sweep = 0.04 + 0.17 * flap + 0.06 * moving;
     bones[12].rotation.y = sweep + 0.024 * Math.sin(time * 2.2);

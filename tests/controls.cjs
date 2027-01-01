@@ -263,6 +263,14 @@ async function mobile(browser, engine) {
   await p.tap('#go');
   await p.tap('#aim');
   assert.equal((await step(p)).aim, true);
+  assert.ok(
+    await p.evaluate(() => {
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -15 });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    }),
+    'a duplicate touch pinch must not scale the page',
+  );
   await p.tap('#zoomIn');
   assert.equal((await step(p)).zoom, 4);
   assert.equal(await p.textContent('#power'), '4×');

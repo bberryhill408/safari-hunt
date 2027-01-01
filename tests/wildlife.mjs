@@ -9,7 +9,9 @@ import { readFileSync } from 'node:fs';
 import {
   Group,
   PerspectiveCamera,
+  Mesh,
   MeshBasicMaterial,
+  Raycaster,
   Texture,
   Vector3,
 } from '../docs/lib/three.module.min.js';
@@ -312,4 +314,101 @@ test('elephant ear and trunk motion does not move a planted foot or the animal r
   assert.ok(a.p.equals(start));
   assert.ok(Math.abs(footZ(a) - feet) < 0.001);
   for (const id of [12, 13, 14, 15]) assert.ok(pose[id].angleTo(a.bones[id].quaternion) > 1e-5);
+});
+
+test('panning through overlapping giraffes keeps one patch of grass and shadow detail', () => {
+  const camera = new PerspectiveCamera(1.89, 1.34, 0.15, 1000);
+  camera.position.y = 3.51;
+  const view = opticFocus(),
+    line = animals.herds.find((h) => h.kind === 'giraffe').list;
+  const positions = [
+    [2, 110],
+    [-1, 118],
+    [-0.2, 126],
+    [-7, 130],
+    [8, 135],
+  ];
+  models.giraffe.geos.portrait = portraitMesh(models.giraffe.geos.near);
+  for (const [i, a] of line.entries()) {
+    a.place();
+    a.scale = i === 2 ? 0.66 : 1;
+    a.p.set(positions[i][0], 0, -positions[i][1]);
+    a.detail(true);
+  }
+  const center = view(camera, line, 35).clone();
+  for (const offset of [-1.4, -0.4, 0.4, 0.9, 1.6, 2.8, 1.6, 0.8, -0.4]) {
+    camera.rotation.y = -offset / 110;
+    const next = view(camera, line, 35);
+    assert.ok(next.distanceTo(center) < 0.001);
+    for (const a of line.slice(0, 3)) assert.equal(a.mesh.geometry, a.model.geos.portrait);
+  }
+  // Move the whole group down the trail. The detail anchor should follow.
+  for (const a of line) a.p.z -= 40;
+  assert.ok(view(camera, line, 35).distanceTo(center) > 30);
+  assert.equal(view(camera, line, 1), null);
+});
+
+test('giraffes browse with independent heads and the hit test follows the skull', () => {
+  const a = animals.all.find((a) => a.kind === 'giraffe');
+  a.place();
+  a.p.set(0, 0, 0);
+  a.yaw = a.root.rotation.y = 0;
+  a.graze = 1;
+  const start = a.p.clone();
+  let first;
+  for (let i = 0; i < 200; i++) {
+    a.age += dt;
+    a.animate(dt, false);
+    a.root.updateMatrixWorld(true);
+    const eye = new Vector3(0, 0.085, 0.263).applyMatrix4(a.bones[13].matrixWorld);
+    assert.ok(eye.y > 4.4 * a.scale);
+    const hit = a.hit(eye.clone().add(new Vector3(120, 0, 0)), new Vector3(-1, 0, 0), 0);
+    assert.ok(hit?.head, 'missed moving head');
+    first ??= a.bones[13].quaternion.clone();
+  }
+  assert.ok(first.angleTo(a.bones[13].quaternion) > 0.01);
+  assert.ok(a.p.equals(start));
+});
+
+test('giraffes start apart and cannot run through each other while closing head on', () => {
+  const herd = animals.herds.find((h) => h.kind === 'giraffe');
+  for (let i = 0; i < 24; i++) {
+    for (const a of herd.list) a.place();
+    for (const a of herd.list)
+      for (const b of herd.list)
+        if (a !== b)
+          assert.ok(Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z) >= 0.55 * a.length * (a.scale + b.scale));
+  }
+  const [a, b, ...others] = herd.list;
+  for (const other of others) other.p.set(40, 0, 0);
+  for (const [animal, sign] of [
+    [a, 1],
+    [b, -1],
+  ]) {
+    animal.p.set(0, 0, -sign * 6);
+    animal.speed = animal.spec.run;
+    animal.set('flee', 7);
+    animal.threat = new Vector3(0, 0, -sign * 100);
+    animal.jit = 0;
+    animal.yaw = sign > 0 ? 0 : Math.PI;
+  }
+  for (let i = 0; i < 180; i++) {
+    a.update(dt, game);
+    b.update(dt, game);
+    assert.ok(Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z) >= 0.55 * a.length * (a.scale + b.scale) - 1e-7);
+  }
+  assert.ok(a.p.z > b.p.z, 'the pair should turn and pass each other');
+});
+
+test('the sky cannot show through either giraffe eye at any detail level', () => {
+  const { near, far } = models.giraffe.geos;
+  for (const geo of [far, near, portraitMesh(near)]) {
+    const mesh = new Mesh(geo, new MeshBasicMaterial());
+    for (const side of [-1, 1]) {
+      for (const z of [1.478, 1.482, 1.486]) {
+        const ray = new Raycaster(new Vector3(0.5 * side, 4.665, z), new Vector3(-side, 0, 0), 0, 0.41);
+        assert.ok(ray.intersectObject(mesh, false).length, 'open giraffe socket');
+      }
+    }
+  }
 });

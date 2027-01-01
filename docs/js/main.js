@@ -287,6 +287,7 @@ const controls = createControls({
   dragScope: (x, y) => cam.dragScope(x, y, Math.min(innerWidth, innerHeight)),
   turnScope: (yaw, pitch) => cam.rotate(yaw, pitch),
   scopePower: () => cam.zoom,
+  visiblePower: () => cam.visibleZoom,
   magnify(power) {
     cam.setZoom(power);
     updatePower();
@@ -356,7 +357,7 @@ const sight = createSight(camera, animals, raid),
   ray = sight.ray;
 // Keep the small hit tolerance from covering a large part of the view at 35×.
 const aimAt = (cursor = input.cursor) =>
-  sight.aimAt(0.11 * Math.min(1, 8 / cam.zoom), cursor, game.sightRange);
+  sight.aimAt(0.11 * Math.min(1, 8 / cam.visibleZoom), cursor, game.sightRange);
 const motion = interpolator(
   [
     truck.root,
@@ -375,9 +376,9 @@ const rifleScope = () => cam.lens === 'rifle';
 const useDisplayedSight = () => rifleScope() || (input.mouseLook && !game.driving);
 const activeSight = () => !game.driving && (cam.lens || game.explorer || input.cursor || input.mouseLook);
 const shown = { shot: null, point: null, origin: new V(), direction: new V(), time: 0 };
-const simulation = fixedClock((dt) => {
+const simulation = fixedClock((dt, ticks) => {
   motion.before(rifleScope());
-  step(dt);
+  step(dt, ticks);
 });
 const journal = document.createElement('section');
 $('list').before(journal);
@@ -772,11 +773,12 @@ function hud() {
         ? 'Reloading'
         : `${gun.spec.name} ${gun.ammo} / ${gun.spec.mag}`;
 }
-function updatePower() {
-  const power = cam.lens ? Math.round(cam.zoom * 10) / 10 + '×' : '';
+function updatePower(magnification = cam.zoom) {
+  const power = cam.lens ? Math.round(magnification * 10) / 10 + '×' : '';
   if ($('power').textContent === power) return;
   $('power').textContent = power;
-  if (cam.lens === 'rifle') $('reading').style.setProperty('--power', cam.zoomFraction * 100 + '%');
+  if (cam.lens === 'rifle')
+    $('reading').style.setProperty('--power', (Math.log(magnification) / Math.log(35)) * 100 + '%');
 }
 function updateLens() {
   shown.shot = null;
@@ -1123,7 +1125,7 @@ function updatePlay(dt) {
     else startRaid();
   }
   if ((man.calm -= dt) < 0 && man.hp < 100) man.hp = Math.min(100, man.hp + 6 * dt);
-  game.zoom = cam.lens ? cam.zoom : 0;
+  game.zoom = cam.lens ? cam.visibleZoom : 0;
   game.sightRange = cam.lens === 'rifle' ? Math.max(260, scene.fog.far) : 260;
   if (game.zoom) {
     const yaw = input.cursor ? (cam.aimYaw ?? cam.yaw) : cam.yaw;
@@ -1136,7 +1138,7 @@ function updatePlay(dt) {
     save();
   }
 }
-function step(dt) {
+function step(dt, ticks = 1) {
   if (mode === 'pause') return;
   clock += dt;
   warned -= dt;
@@ -1155,7 +1157,7 @@ function step(dt) {
   if (!game.guest) animals.update(dt, game);
   if (game.online) duo.tick(dt);
   if (mode === 'play' && !game.trial) tracks.update(dt, clock, game.focus, sky.rain);
-  cam.move(dt, mode === 'menu', clock);
+  cam.move(dt, mode === 'menu', clock, ticks);
   if (manual && input.touch && cam.lens === 'rifle') {
     const label = heading();
     if ($('scopeHeading').textContent !== label) $('scopeHeading').textContent = label;
@@ -1211,7 +1213,9 @@ function step(dt) {
 }
 const focusOptic = opticFocus();
 function draw() {
-  const focus = focusOptic(camera, animals.all, mode === 'play' ? cam.zoom : 1);
+  const magnification = mode === 'play' && cam.lens ? cam.visibleZoom : 1;
+  if (rifleScope()) updatePower(Math.min(35, magnification));
+  const focus = focusOptic(camera, animals.all, magnification, input.cursor);
   world.update(game.focus, quality, focus);
   contact();
   const subject = focus || game.focus;
