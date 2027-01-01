@@ -368,6 +368,8 @@ const motion = interpolator(
   animals.all,
 );
 const rifleScope = () => cam.lens === 'rifle';
+const useDisplayedSight = () => rifleScope() || (input.mouseLook && !game.driving);
+const activeSight = () => !game.driving && (cam.lens || game.explorer || input.cursor || input.mouseLook);
 const shown = { shot: null, point: null, origin: new V(), direction: new V(), time: 0 };
 const simulation = fixedClock((dt) => {
   motion.before(rifleScope());
@@ -474,6 +476,7 @@ function start(continuing = false, explorer = false, racing = false) {
   game.explorer = saved ? !!saved.explorer : !!explorer;
   document.body.classList.toggle('explorer', game.explorer);
   mode = 'play';
+  controls.lock();
   game.over = false;
   mapT = 0;
   hud();
@@ -482,17 +485,11 @@ function start(continuing = false, explorer = false, racing = false) {
     cam.recenter();
     cam.dist = cam.now = 8.35;
   }
-  say(
-    racing
-      ? 'Ridge Run  ·  Pass between the gold flags'
-      : saved
-        ? 'Expedition resumed'
-        : game.explorer
-          ? 'No threats · Photograph all 17 species'
-          : input.touch
-            ? 'Left thumb to move · Drag Fire to aim, release to shoot'
-            : 'Point to aim · Hold Space and move the mouse to look around',
-  );
+  if (racing) say('Ridge Run  ·  Pass between the gold flags');
+  else if (!input.touch && !game.explorer) say(controls.desktopHint(), '', 5000);
+  else if (saved) say('Expedition resumed');
+  else if (game.explorer) say('No threats · Photograph all 17 species');
+  else say('Left thumb to move · Drag Fire to aim, release to shoot');
   step(TICK);
   motion.before();
   save();
@@ -578,6 +575,7 @@ function pause() {
   document.exitPointerLock?.();
   suspend(true);
   save();
+  $('shareRoom').hidden = !game.online || game.guest;
   $('quit').textContent = game.online ? 'Leave safari' : game.trial ? 'Exit run' : 'Save & exit';
   journal.textContent = game.trial
     ? trial.status + ' · Personal best ' + trial.record
@@ -619,6 +617,7 @@ function resume() {
   atlas.close();
   mode = 'play';
   controls.reset();
+  controls.lock();
   unlock();
   last = 0;
   simulation.reset();
@@ -686,9 +685,13 @@ function setDriving(on, quiet = false) {
     hunter.root.rotation.set(0, 0, 0);
     cam.idle = 9;
     cam.reverse = false;
+    if (input.mouseLook) cam.recenter();
   } else if (hunter.root.parent !== scene) scene.add(hunter.root);
   man.y = null;
-  if (!quiet) sfx.door();
+  if (!quiet) {
+    sfx.door();
+    if (on && input.mouseLook) say(controls.desktopHint());
+  }
   $('drive').textContent = on ? 'Get out' : 'Drive';
 }
 const nearCar = () => Math.hypot(man.p.x - car.p.x, man.p.z - car.p.z) < 4.9;
@@ -741,12 +744,12 @@ function capturePhoto() {
 
 let sayT,
   scopeHinted = false;
-function say(t, cls = '') {
+function say(t, cls = '', duration = 2800) {
   const m = $('msg');
   m.textContent = t;
   m.className = `on ${cls}`;
   clearTimeout(sayT);
-  sayT = setTimeout(() => (m.className = cls), 2800);
+  sayT = setTimeout(() => (m.className = cls), duration);
 }
 function hud() {
   $('score').textContent = score;
@@ -779,8 +782,13 @@ function aim(on) {
   updateLens();
   $('aim').classList.toggle('on', gun.aim);
   document.body.classList.toggle('aiming', gun.aim);
-  if (input.touch && cam.lens === 'rifle' && !scopeHinted) {
-    say('Pinch to zoom · Drag and hold to track · Pull farther to turn', 'scopeHint');
+  if (cam.lens === 'rifle' && !scopeHinted && (input.touch || input.mouseLook)) {
+    say(
+      input.touch
+        ? 'Pinch to zoom · Drag and hold to track · Pull farther to turn'
+        : 'Spread to zoom in · Pinch to zoom out · Or scroll the wheel',
+      'scopeHint',
+    );
     scopeHinted = true;
   }
 }
@@ -839,7 +847,7 @@ function shoot() {
   const point = input.press ?? input.cursor;
   const samePoint = point?.x === shown.point?.x && point?.y === shown.point?.y;
   const presented =
-    rifleScope() &&
+    useDisplayedSight() &&
     samePoint &&
     input.tap &&
     shown.shot &&
@@ -1044,7 +1052,7 @@ function updateHud() {
   $('hp').style.transform = 'scaleX(' + man.hp / 100 + ')';
   $('hpbar').classList.toggle('low', man.hp < 35);
 }
-function updateSight(h = !game.driving && (cam.lens || game.explorer || input.cursor) ? aimAt().hit : null) {
+function updateSight(h = activeSight() ? aimAt().hit : null) {
   $('cross').classList.toggle('hot', !!h);
   let label = h ? (h.a?.spec.name || 'Poacher') + '  ·  ' + Math.round(h.t) + ' m' : '';
   if (game.crouch && !game.driving && !h && !cam.lens) {
@@ -1164,12 +1172,12 @@ function step(dt) {
     }
     input.tap = false;
     input.press = null;
-    if ((manual || !rifleScope()) && (cam.lens || game.explorer || input.cursor)) updateSight();
+    if ((manual || !useDisplayedSight()) && activeSight()) updateSight();
     if ((mapT -= dt) <= 0) {
       mapT = 0.1;
       drawMap();
       updateHud();
-      if (!cam.lens && !game.explorer && !input.cursor) updateSight();
+      if (!activeSight()) updateSight();
       soundscape(0.1, game.driving, car, sky, riverDist(game.focus.x, game.focus.z));
     }
   }
@@ -1287,7 +1295,7 @@ function frame(now) {
   present(alpha);
   metrics(raw, work);
 }
-function drawScope() {
+function drawSight() {
   shown.point = input.cursor;
   shown.shot = aimAt();
   shown.origin.copy(ray.o);
@@ -1301,7 +1309,7 @@ function drawScope() {
   draw();
 }
 function present(alpha) {
-  if (rifleScope()) motion.render(alpha, drawScope);
+  if (mode === 'play' && useDisplayedSight()) motion.render(alpha, drawSight);
   else if (cam.lens) draw();
   else motion.render(alpha, draw);
 }

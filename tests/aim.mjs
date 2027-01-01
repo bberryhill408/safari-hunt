@@ -214,3 +214,32 @@ test('a small drag just after rapidly widening the view never jumps across the g
   const travel = Math.abs(point.project(camera).x) * camera.aspect * 195;
   assert.ok(travel > 0 && travel <= 6.1);
 });
+
+test('desktop look remains precise throughout a fast 35× zoom-out', () => {
+  const { cam, camera, gun, tick } = setup({ mouseLook: true });
+  gun.aim = true;
+  cam.setZoom(35);
+  tick(60);
+  cam.setZoom(1);
+  for (let i = 0; i < 40; i++) {
+    const start = cam.yaw;
+    cam.look(1, 0);
+    const screen = Math.tan(start - cam.yaw) / Math.tan((camera.fov * Math.PI) / 360);
+    assert.ok(screen > 0.007 && screen < 0.008, 'one count should not jump between frames');
+    tick();
+  }
+  assert.ok(Math.abs(camera.fov - 60) < 1e-6);
+});
+
+test('desktop turns depend on distance moved, independent of event batching', () => {
+  const { cam, gun, tick } = setup({ mouseLook: true });
+  gun.aim = true;
+  for (const power of [1, 3, 12, 35]) {
+    cam.setZoom(power);
+    tick(50);
+    const start = cam.yaw;
+    cam.look(1800, 0);
+    for (let i = 0; i < 180; i++) cam.look(-10, 0);
+    assert.ok(Math.abs(cam.yaw - start) < 1e-10);
+  }
+});

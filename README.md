@@ -10,7 +10,7 @@ The film pairs an original orchestral score with [wildlife recordings and sound 
 
 ## Play with a friend
 
-[Open Safari Hunt](https://safari-hunt-mara-duo.bberryhill408.chatgpt.site). Choose **Play together → Create room → Copy link**, send the invitation to one friend, then choose **Enter reserve**. Your friend opens that exact link and taps **Join safari**. Keep the host game open. Anyone with the invitation can take the second seat while it is free.
+[Open Safari Hunt](https://safari-hunt-mara-duo.bberryhill408.chatgpt.site). Choose **Play together → Create room → Copy link**, send the invitation to one friend, then choose **Enter reserve**. Your friend opens that exact link and taps **Join safari**. Keep the host game open. The host can also press Esc and choose **Copy invite link** during play. Anyone with the invitation can take the second seat while it is free.
 
 Each player has a truck and a blue marker for their partner. Wildlife, hits, time and weather are shared. Points and journals are individual. Shared hunts leave the solo checkpoint intact and have no raids, player damage or team score. The host runs the wildlife simulation, so pausing or backgrounding the host can stop the animals. Use **Pause → Leave safari** to end a session. A room expires after two minutes without host updates. A disconnected guest's seat is released after 30 seconds.
 
@@ -43,12 +43,12 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | Action | Desktop | Touch, default layout |
 | --- | --- | --- |
 | Walk or sprint | WASD or arrows, hold left Shift to sprint | Drag on the left, push to the rim to sprint |
-| Look | On foot, hold Space or the middle mouse button and move the mouse. Move the mouse while driving. | Swipe on the right |
-| Aim, shoot or take a photo | Point at the target, right-click for the scope, left-click to fire or take a photo | Drag from the sight to aim. Tap Fire or drag it and release to shoot. |
-| Zoom, binoculars | Wheel while aiming, B | Pinch in the rifle scope or tap + / −. Tap the binoculars icon for binoculars. |
+| Look | Move the mouse or slide one finger on the trackpad to turn 360° | Swipe on the right |
+| Aim, shoot or take a photo | Space toggles the sight. Hold right-click for momentary aim. Left-click to fire or take a photo at the center dot. | Drag from the sight to aim. Tap Fire or drag it and release to shoot. |
+| Zoom, binoculars | Spread or pinch on the trackpad, or scroll the wheel while aiming. B toggles binoculars. | Pinch in the rifle scope or tap + / −. Tap the binoculars icon for binoculars. |
 | Crouch, reload, switch shoulder | C or Ctrl, R, Q | Crouch and reload buttons |
 | Enter or exit a stopped truck | E | Drive or Get out |
-| Accelerate, steer, brake | W, A/D, S | Gas, slide the steering control, Brake |
+| Accelerate, steer, brake | W, A/D, S or the corresponding arrows | Gas, slide the steering control, Brake |
 | Reverse | Keep holding S after stopping | Keep holding Brake after stopping |
 | Handbrake | Space | Brake icon above the pedals |
 | Chase camera, recenter | V, X | Camera, center sight |
@@ -57,6 +57,8 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 | Map, pause and journal | M, Esc or J | Tap the minimap, pause or book |
 
 You carry a .500 Magnum. Raising the sight switches to a Marlin .45-70 lever action with a 1×–35× scope that starts at 3×. Lowering it brings back the revolver. Each keeps its own ammunition and reload timer. The AR-15 sight runs from 1.5× to 3× and binoculars reach 10×. Each remembers its last setting for the expedition. The dot turns red over a target. Crouching steadies the view after a shot.
+
+On a computer, start or resume to capture the mouse. Esc pauses and releases it. If the browser blocks capture, move to the left or right edge to keep turning and pull back to stop. In the truck, tap a steering key for a small correction or hold it to reach full steering. Settings lets you adjust look speed, aiming speed and steering response separately. To use the earlier point-and-click controls, enable **Free cursor aim** and drag with the middle button to look around.
 
 On a phone, tap the sight or start dragging from it. The center dot stays fixed as you turn the rifle. Keep your movement thumb on the stick and use the rest of the view to aim.
 

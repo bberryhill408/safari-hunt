@@ -77,6 +77,7 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
         correction: null,
         velocity: 0,
         follow: false,
+        truckYaw: car.yaw,
       });
     },
     get lens() {
@@ -110,7 +111,11 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
       if (next !== undefined) cam.setZoom(next);
     },
     look(dx, dy) {
-      const k = 0.0044 / cam.zoom;
+      // When zooming out, wait for the visible field to widen before
+      // restoring full mouse speed. Otherwise a tiny correction can skip
+      // several screens while the optics are still at high power.
+      const zoom = input.mouseLook ? Math.max(cam.zoom, baseTangent / tangent(camera.fov)) : cam.zoom;
+      const k = 0.0044 / zoom;
       cam.rotate(-dx * k, dy * k * (cam.lens ? 1 : 0.84));
     },
     // A small drag follows the apparent size in the lens. Sustained turns
@@ -131,6 +136,7 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
       cam.velocity = 0;
     },
     recenter() {
+      cam.truckYaw = car.yaw;
       cam.reverse = car.v < -1.2;
       cam.yaw = game.driving ? car.yaw + (cam.reverse ? Math.PI : 0) : man.yaw;
       cam.pitch = game.driving ? 0.22 : 0.1;
@@ -180,6 +186,10 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
         cam.follow = driving;
         cam.height = damp(cam.height, h, driving ? 10 : 26, dt);
         if (driving) {
+          // Carry a manual look angle through the bend. Otherwise even a
+          // small mouse nudge can leave the camera facing the old road.
+          if (input.mouseLook && cam.idle <= 1.35) cam.yaw += angleDelta(car.yaw, cam.truckYaw);
+          cam.truckYaw = car.yaw;
           if (car.v < -1.8) cam.reverse = true;
           else if (car.v > 0.4) cam.reverse = false;
           if (cam.idle > 1.35 && (speed > 0.35 || cam.idle > 4)) {

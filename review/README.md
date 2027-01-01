@@ -66,7 +66,11 @@ These WebKit captures use a touch viewport at 844 × 390 and a staged zebra 124 
 
 ![The rifle scope at 4× with a zebra 28 metres away](scope.jpg)
 
-This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Pinch across the scope to zoom on touchscreens, or use the wheel or + and −. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, center the crosshair on an animal and tap Space, hold the right mouse button or tap the sight. Pinch on a trackpad or touchscreen, or use the wheel or + and −. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+
+### Desktop controls
+
+Run `node tests/controls.cjs` for the captured Chromium mouse and the WebKit fallback. The test moves the mouse through a complete turn, checks strafing, switches between Space and right-click, and exercises a turn and countersteer in the truck. It sends synthetic Ctrl-wheel and Safari gesture events for pinch, including overlapping events and a reversal at full magnification.
 
 ### Tracking moving wildlife
 
@@ -87,6 +91,9 @@ For an on-device check, start at 3×, hold a slow diagonal pan, then pinch to 35
 - The expedition checks exercise herd separation, driving, reload, raids, death, Explorer safety, weather, a real photo capture and a rendered WebGL frame. A separate WebKit smoke check ran the ordinary animation loop through start, acceleration and pause.
 
 ## On-device checks still needed
+
+- [ ] On a Mac trackpad in Safari and Chrome, walk diagonally and turn with one finger. Tap Space and spread and pinch between 1× and 35×. Confirm that the dot stays on target and the page scale stays fixed.
+- [ ] In the truck, turn through a bend while looking to one side. Stop moving the mouse and check that the chase camera settles behind you. Press Esc and resume, then try the same sequence with mouse capture blocked.
 
 - [ ] In iPhone Safari, try both orientations with the browser bars visible and hidden. Check reachability around the home indicator and camera cutout, then mirror the layout.
 - [ ] Walk with the left stick and aim with the right thumb. Pinch from 3× down to 1× and spread to 35× in portrait and landscape. The page should stay put.

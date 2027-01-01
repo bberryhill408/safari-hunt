@@ -118,7 +118,11 @@ export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start
     try {
       await navigator.clipboard.writeText(value);
       if (dialog.open) note.textContent = 'Copied. Send the link to your friend.';
-      else status.textContent = 'Invite copied';
+      else if (document.body.classList.contains('paused')) {
+        const button = $('shareRoom');
+        button.textContent = 'Invite copied';
+        setTimeout(() => (button.textContent = 'Copy invite link'), 2000);
+      } else status.textContent = 'Invite copied';
     } catch {
       if (dialog.open) {
         link.focus();
@@ -254,6 +258,7 @@ export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start
   $('together').onclick = () => setup(!!invite());
   $('roomClose').onclick = () => dialog.close();
   $('copyInvite').onclick = copy;
+  $('shareRoom').onclick = copy;
   status.onclick = () => {
     if (seat?.host) copy();
   };

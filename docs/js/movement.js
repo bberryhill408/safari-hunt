@@ -48,9 +48,9 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
         : mag > 0.1
           ? a
           : man.yaw;
-    // The touch scope, rifle and walking axes turn together, including
-    // the first frame after a wide swipe and before a release-to-fire shot.
-    man.yaw = input.touch && cam.lens === 'rifle' ? cam.yaw : turn(man.yaw, face, dt * 12);
+    // Keep the hunter facing the sight during a flick, strafe or backpedal.
+    const followView = input.mouseLook || (input.touch && cam.lens === 'rifle');
+    man.yaw = followView ? cam.yaw : turn(man.yaw, face, dt * 12);
     if (man.speed > 0.04) {
       man.p.x += man.vx * dt;
       man.p.z += man.vz * dt;
@@ -81,7 +81,7 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
     if (sit) {
       hunter.body.position.y = 0;
       for (const l of L) {
-        l.hip.rotation.x = -1.45;
+        l.hip.rotation.set(-1.45, 0, 0);
         l.knee.rotation.x = 1.3;
       }
       hunter.arms.rotation.set(0.75, 0.5, 0);
@@ -108,7 +108,10 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
       dirSign = Math.cos((man.dir ?? 0) - man.yaw) < -0.3 ? -1 : 1;
     L.forEach((l, i) => {
       const q = f + i * Math.PI;
-      l.hip.rotation.x = -Math.sin(q) * amp * dirSign;
+      const stride = Math.sin(q) * amp;
+      const relative = (man.dir ?? 0) - man.yaw;
+      l.hip.rotation.x = -stride * (input.mouseLook ? Math.cos(relative) : dirSign);
+      l.hip.rotation.z = input.mouseLook ? stride * Math.sin(relative) * 0.65 : 0;
       l.knee.rotation.x = Math.max(0, Math.cos(q)) * amp * 1.3;
     });
     for (const leg of L) {

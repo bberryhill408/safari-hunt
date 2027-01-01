@@ -43,30 +43,133 @@ const step = (page, ticks = 1) =>
     };
   }, ticks);
 
-async function desktop(browser) {
+async function desktop(browser, engine) {
   const p = await launch(browser, 1366, 768);
+  // Exercise both OS pointer capture and an embedded view that rejects it.
+  if (engine === webkit)
+    await p.evaluate(() => {
+      document.getElementById('pad').requestPointerLock = () => Promise.reject(new Error('No capture'));
+    });
   await p.click('#go');
+  const locked = () => p.evaluate(() => document.pointerLockElement?.id === 'pad');
+  if (engine === chromium) await p.waitForFunction(() => document.pointerLockElement?.id === 'pad');
+  const captured = await locked();
+  assert.equal(captured, engine === chromium);
+  const centered = async () => {
+    const box = await p.locator('#cross').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - 683) < 1 && Math.abs(box.y + box.height / 2 - 384) < 1);
+    assert.equal(await p.evaluate(() => dbg.input.cursor), null);
+  };
+  await p.mouse.move(600, 360);
+  const before = await step(p);
+  const pitch = await p.evaluate(() => dbg.cam.pitch);
+  await p.mouse.move(700, 385);
+  const after = await step(p);
+  assert.ok(Math.abs(before.yaw - after.yaw - 0.33) < 1e-5, 'exactly one relative motion');
+  assert.ok((await p.evaluate(() => dbg.cam.pitch)) > pitch);
+  await centered();
+  // The mouse can keep turning while movement uses the new camera axes.
+  if (captured) {
+    await p.mouse.move(2840, 385, { steps: 18 });
+  } else {
+    await p.mouse.move(1365, 385);
+    await step(p, 100);
+  }
+  const turned = await step(p);
+  assert.ok(after.yaw - turned.yaw > 2 * Math.PI, 'full swivel');
+  const stopX = captured ? 2835 : 1360;
+  await p.mouse.move(stopX, 385);
+  const idle = await step(p);
+  assert.equal((await step(p, 4)).yaw, idle.yaw, 'edge turn stopped');
+  for (const [key, x, y] of [
+    ['w', 0, 1],
+    ['s', 0, -1],
+    ['a', -1, 0],
+    ['d', 1, 0],
+    ['ArrowUp', 0, 1],
+    ['ArrowDown', 0, -1],
+    ['ArrowLeft', -1, 0],
+    ['ArrowRight', 1, 0],
+  ]) {
+    await p.keyboard.down(key);
+    const st = await step(p);
+    assert.deepEqual([st.input.x, st.input.y], [x, y], key);
+    assert.equal(await p.evaluate(() => dbg.man.yaw), st.yaw, 'strafing should keep facing the sight');
+    await p.keyboard.up(key);
+  }
   await p.keyboard.down('w');
   await p.keyboard.down('Shift');
   assert.equal((await step(p)).input.sprint, true);
   await p.keyboard.up('w');
   await p.keyboard.up('Shift');
   assert.equal(await p.evaluate(() => dbg.gun.kind), 'magnum');
-  await p.mouse.move(840, 300);
-  const checkPointer = async () => {
-    const box = await p.locator('#cross').boundingBox();
-    assert.ok(Math.abs(box.x + box.width / 2 - 840) < 1 && Math.abs(box.y + box.height / 2 - 300) < 1);
-  };
-  await checkPointer();
-  await p.mouse.down({ button: 'right' });
+
+  await p.keyboard.down('Space');
+  await p.keyboard.down('Space');
+  await p.keyboard.up('Space');
   assert.equal(await p.evaluate(() => dbg.gun.kind), 'rifle');
-  await checkPointer();
-  assert.ok((await step(p)).aim);
+  assert.equal((await step(p, 25)).input.handbrake, false);
+  await centered();
   assert.equal(await p.textContent('#power'), '3×');
   await p.mouse.wheel(0, -100);
   await p.waitForFunction(() => dbg.cam.zoom === 4);
   assert.equal(await p.textContent('#power'), '4×');
-  await p.mouse.click(680, 380);
+
+  const pinch = async (scale) => {
+    const prevented = await p.evaluate((ratio) => {
+      const event = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+        deltaY: -100 * Math.log(ratio),
+      });
+      document.getElementById('pad').dispatchEvent(event);
+      return event.defaultPrevented;
+    }, scale);
+    assert.ok(prevented, 'browser zoom prevented');
+  };
+  const gesture = async (type, scale) =>
+    p.evaluate(
+      ([type, scale]) => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'scale', { value: scale });
+        document.dispatchEvent(e);
+        return e.defaultPrevented;
+      },
+      [type, scale],
+    );
+  const yaw = (await step(p)).yaw;
+  await pinch(1.11);
+  assert.equal(await p.textContent('#power'), '4.4×');
+  await pinch(100);
+  assert.equal((await step(p, 30)).zoom, 35);
+  await pinch(0.5);
+  assert.equal((await step(p)).zoom, 17.5);
+  await pinch(0.01);
+  assert.equal((await step(p)).zoom, 1);
+  assert.ok(await gesture('gesturestart', 1));
+  await gesture('gesturechange', 1.7);
+  await pinch(1.7);
+  await gesture('gesturechange', 2);
+  assert.equal((await step(p)).zoom, 2, 'cumulative WebKit scale, no duplicate wheel zoom');
+  await gesture('gesturechange', 1.4);
+  assert.equal((await step(p)).zoom, 1.4);
+  await gesture('gestureend', 1.4);
+  await pinch(35);
+  assert.equal((await step(p, 32)).yaw, yaw, 'zoom preserves aim');
+  await p.mouse.move(stopX - 35, 385);
+  const moved = await step(p);
+  assert.ok(Math.abs(moved.yaw - yaw - 0.0033) < 1e-5, 'precision at 35×');
+  await centered();
+  await p.mouse.down({ button: 'right' });
+  await p.mouse.up({ button: 'right' });
+  assert.ok((await step(p)).aim, 'momentary aim preserves the Space toggle');
+  await p.keyboard.press('Space');
+  assert.equal((await step(p)).aim, false);
+  await p.mouse.down({ button: 'right' });
+  assert.ok((await step(p)).aim);
+  await p.mouse.down();
+  await p.mouse.up();
   assert.equal((await step(p)).ammo, 4);
   await p.mouse.up({ button: 'right' });
   assert.equal((await step(p)).aim, false);
@@ -77,17 +180,43 @@ async function desktop(browser) {
   ]);
   await p.keyboard.press('r');
   assert.equal((await step(p, 125)).ammo, 5);
-
+  await pinch(1.1);
+  assert.ok((await step(p)).aim, 'spread raises the sight');
+  await p.keyboard.press('Space');
   await p.keyboard.press('e');
   assert.ok((await step(p)).driving);
+  assert.equal(await locked(), captured);
   await p.keyboard.down('w');
   assert.ok((await step(p, 60)).speed > 3);
+  await p.mouse.move(stopX - 85, 385);
+  const orbit = () => p.evaluate(() => dbg.cam.yaw - dbg.car.yaw);
+  const offset = await orbit();
+  assert.ok(Math.abs(offset) > 0.05, 'mouse looks around the truck');
+  await p.keyboard.down('ArrowLeft');
+  const tap = (await step(p)).input.x;
+  assert.ok(tap < -0.2 && tap > -0.6);
+  assert.equal((await step(p, 12)).input.x, -1);
+  assert.ok(await p.evaluate(() => dbg.car.yawRate > 0));
+  await p.keyboard.up('ArrowLeft');
+  await p.keyboard.down('d');
+  assert.ok((await step(p)).input.x > 0);
+  assert.ok((await step(p, 22)).input.x === 1);
+  assert.ok(await p.evaluate(() => dbg.car.yawRate < 0));
+  assert.ok(Math.abs((await orbit()) - offset) < 1e-5, 'truck carries the look angle through a turn');
+  await p.keyboard.up('d');
+  assert.equal((await step(p)).input.x, 0);
   await p.keyboard.down('Space');
-  assert.ok((await step(p)).input.handbrake);
+  const braking = await step(p);
+  assert.ok(braking.input.handbrake && !braking.aim);
   await p.keyboard.up('Space');
-  await p.keyboard.press('Escape');
+  if (captured) await p.evaluate(() => document.exitPointerLock());
+  else await p.keyboard.press('Escape');
   await p.waitForSelector('#resume');
   await p.keyboard.up('w');
+  const paused = await step(p);
+  await p.mouse.move(600, 360);
+  assert.equal((await step(p)).yaw, paused.yaw);
+  assert.equal(await locked(), false);
   await p.click('#quit');
   await p.click('#go');
   await p.click('#keepSave');
@@ -98,9 +227,24 @@ async function desktop(browser) {
   assert.equal(returned.input.y, 0);
   await p.keyboard.press('m');
   await p.waitForSelector('#reserve:visible');
+  assert.equal(await locked(), false);
   await p.keyboard.press('Escape');
   assert.equal((await step(p)).mode, 'play');
+  await p.keyboard.press('e');
+  assert.equal((await step(p)).driving, false);
+  await p.keyboard.press('Space');
+  assert.equal((await step(p)).aim, true);
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#resume');
+  await p.click('#journal .openSettings');
+  await p.getByLabel('Free cursor aim', { exact: false }).check();
+  await p.click('#done');
+  await p.click('#resume');
+  await p.mouse.move(840, 300);
+  const box = await p.locator('#cross').boundingBox();
+  assert.ok(Math.abs(box.x + box.width / 2 - 840) < 1 && Math.abs(box.y + box.height / 2 - 300) < 1);
   await p.close();
+  console.log(engine.name(), 'desktop controls passed', captured ? 'captured' : 'fallback');
 }
 
 async function center(p, id) {
@@ -420,7 +564,7 @@ async function mobile(browser, engine) {
         : { executablePath: process.env.WEBKIT_PATH };
     const browser = await engine.launch(options);
     try {
-      if (engine === chromium) await desktop(browser);
+      await desktop(browser, engine);
       await mobile(browser, engine);
       assert.deepEqual(errors, []);
       console.log(engine.name(), 'controls passed');
