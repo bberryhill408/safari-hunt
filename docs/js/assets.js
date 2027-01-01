@@ -1,3 +1,6 @@
+import { extendRig } from './wildlife-rig.js';
+import { coatMaterial, readOcclusion } from './coat.js';
+import { preparePortraits } from './portrait.js';
 import * as THREE from '../lib/three.module.min.js';
 
 const base = new URL('../assets/', import.meta.url).href, texLoader = new THREE.TextureLoader();
@@ -73,6 +76,7 @@ export const models = {};
 export async function loadAnimals(names) {
   names = names.filter(n => n !== 'ostrich');
   const hairMap = texture('hair.png');
+  const shading = bytes('occlusion.bin').then(readOcclusion).catch(() => readOcclusion(null));
   // Scenery imports the loaders above, so resolve its shared sampler at load time.
   const { noiseMap } = await import('./materials.js');
   await Promise.all(names.map(async n => {
@@ -80,11 +84,19 @@ export async function loadAnimals(names) {
     const hide = ['hippo', 'elephant', 'rhino', 'crocodile'].includes(n);
     const coat = new THREE.MeshStandardMaterial({ map, normalMap, roughness: ROUGH[n] || .8, envMapIntensity: .9 });
     coat.normalScale.setScalar(hide ? .94 : .8);
-    const surface = { nap: hide ? .16 : .95, scale: hide ? .68 : 1.3, height: m.body[0] * .69, wear: hide ? .82 : .55 };
-    m.materials = [surfaceDetail(coat, noiseMap, surface)];
-    if (HAIR[n]) m.materials.push(surfaceDetail(twoFaced(new THREE.MeshStandardMaterial({ map: await hairMap, color: HAIR[n], alphaTest: .35, side: THREE.DoubleSide, roughness: .8, envMapIntensity: .6 })), noiseMap, surface));
+    (await shading)(n, m);
+    extendRig(n, m);
+    m.materials = [coatMaterial(coat, noiseMap, m, n)];
+    if (HAIR[n]) {
+      const hair = new THREE.MeshStandardMaterial({
+        map: await hairMap, color: HAIR[n], alphaTest: .35,
+        side: THREE.DoubleSide, roughness: .8, envMapIntensity: .6,
+      });
+      m.materials.push(coatMaterial(twoFaced(hair), noiseMap, m, n, true));
+    }
     models[n] = m;
   }));
+  preparePortraits(names.map(n => models[n]));
   return hairMap;
 }
 const LIMBS = [-1, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0];
@@ -95,5 +107,13 @@ export function skinned(m, lod = 'near', materials = m.materials) {
   return { mesh, bones };
 }
 export async function loadGear() {
-  await Promise.all(['hunter', 'poacher', 'ar15', 'ak', 'truck'].map(async n => { const [b, map] = await Promise.all([bytes(n + '.bin'), texture(n + '.jpg', { repeat: true })]); models[n] = { ...unpack(b), map }; }));
+  await Promise.all(['hunter', 'poacher', 'ar15', 'ak', 'truck'].map(async n => {
+    const [b, map, fabric, occlusion] = await Promise.all([
+      bytes(n + '.bin'),
+      texture(n + '.jpg', { repeat: true }),
+      n === 'hunter' ? texture('field-kit.jpg', { aniso: 4 }) : null,
+      n === 'hunter' ? bytes('operator-ao.bin') : null,
+    ]);
+    models[n] = { ...unpack(b), map, fabric, occlusion };
+  }));
 }

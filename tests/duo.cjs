@@ -35,6 +35,11 @@ const assert = require('node:assert/strict');
     await a.click('#together');
     await a.click('#roomStart');
     await a.waitForSelector('#inviteLink:visible', { timeout: 10000 });
+    assert.equal(
+      await a.evaluate(() => document.pointerLockElement?.id),
+      undefined,
+      'leave the invitation clickable',
+    );
     const link = await a.inputValue('#inviteLink');
     assert.match(link, /#join=[a-f0-9]{32}$/);
     await a.click('#roomStart');

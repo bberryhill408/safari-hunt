@@ -50,7 +50,6 @@ export function herdPlayback(animals) {
       a.dead = dead;
       a.detailForView(game, dist);
       if (!a.root.visible) continue;
-      a.mesh.castShadow = dist < 45;
       if (size && size !== a.scale) {
         a.scale = size;
         a.tilt.scale.setScalar(size);

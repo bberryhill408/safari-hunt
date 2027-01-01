@@ -2,6 +2,51 @@
 
 **[See the current graphics comparison](graphics/README.md)** for camp, wildlife, river and phone views.
 
+## Zooming through a herd
+
+The two adult giraffes and the calf are staged at 110, 118 and 126 metres. The camera, animal locations, weather and time of day are identical across each pair. The first row shows Chromium at 25×. The second row shows the first WebKit frame after requesting 1× from 35× on an 844 × 390 touch viewport.
+
+| [Previous build](https://github.com/bberryhill408/safari-hunt/commit/6545d407eee60e19b2af400ec64a4bf699d008b8) | Updated scope |
+| --- | --- |
+| ![Two rigid necks cross at 25×](graphics/giraffes-before.jpg) | ![The heads turn independently and the scope rim hides the rest of the scene](graphics/giraffes-after.jpg) |
+| ![The old lens immediately widens to 12.1× and the readout already says 1×](graphics/giraffes-reverse-before.jpg) | ![The new lens eases out to 30.3× with all three giraffes still detailed](graphics/giraffes-reverse-after.jpg) |
+
+In this replay a jump request from 3× to 25× used to reach 5.78× in one simulation tick. It now reaches 3.46× on that tick. At [35× in WebKit](graphics/giraffes-phone.jpg), panning across the three animals keeps the same area of grass and shadows in view. The earlier build moved that area eight metres in one frame. The animals can still pass in front of one another along a shared line of sight.
+
+Run `node tests/herd-zoom.cjs` with the game served on port 8090 and Playwright installed. Set `PC=1` for desktop Chromium, `CAPTURE=/tmp/herd` to save screenshots, or `GAME_URL` to check another build. This test sets the requested magnification directly, steps the game at 60 Hz and checks the displayed power, crosshair alignment, model detail and ground focus. The separate controls and tracking tests exercise gestures and moving animals. These are browser checks. Device frame rate and physical trackpad response still need on-device testing.
+
+## Operator and sprint
+
+The images below show the actual skinned character from the game. Both versions use the same studio camera and lighting to make the differences easy to see. The [WebKit landscape run](graphics/operator-play.jpg) and [portrait view](graphics/operator-phone.jpg) show the operator at gameplay scale in camp.
+
+| Previous character | Updated operator |
+| --- | --- |
+| ![Hunter with the old hat and pack](graphics/ranger-before.jpg) | ![Operator from the front and back](graphics/operator.jpg) |
+| ![Carrier, helmet, eye protection, radio and slung rifle](graphics/operator-close.jpg) | ![The operator in mid-stride](graphics/operator-run.jpg) |
+
+This is a fictional contemporary operator. An [Iraq photo identified as Delta Force](https://www.americanspecialops.com/photos/delta-force/delta-force-iraq.php) informed the carrier and pouches. An [Army Special Forces photograph](https://www.americanspecialops.com/photos/special-forces/sf-cqb-stack.php) and Crye’s [carrier](https://www.cryeprecision.com/JPC-2-0) and [combat trousers](https://www.cryeprecision.com/G3-Combat-Pant) provided additional references for how fabric, webbing, headgear and knee pads fit. The art combines these references with the game’s existing weapons and character rig. The photographs remain on their original sites.
+
+- On desktop, hold Shift while moving, or double-tap W or ↑ and hold the second press. Let go to stop.
+- On a phone, push the stick to the rim until the gold RUN label appears. Ease back to walk. Try looking around with the other thumb while running.
+- Raise the scope or crouch to slow down. Keep moving and lower the scope or stand to resume running. Try entering the truck and returning to foot travel.
+- In a two-player game, look for a blue armband on your partner.
+
+The phone captures use a touch viewport in WebKit with manual simulation steps and the temporary starting hint hidden. Physical iPhone frame rate and touch feel still need a device playtest.
+
+## Wildlife through the scope
+
+These are unedited in-game screenshots from the [previous desktop controls build](https://github.com/bberryhill408/safari-hunt/commit/abe6039c67d5840e35e210004f7822816dddfc39) and the wildlife update. Each pair uses the same animal location, zoom, weather, time of day and WebKit touch viewport (844 × 390). The test stages stationary animals on open ground and advances the simulation manually. It hides the temporary starting instructions. The captures show rendering detail. They cannot establish frame rate or battery use on a physical iPhone.
+
+| Previous build | Wildlife update |
+| --- | --- |
+| ![Zebra at 35×, 124 m before](graphics/zebra124-before.jpg) | ![Zebra at 35×, 124 m after](graphics/zebra124-after.jpg) |
+| ![Elephant at 30×, 173 m before](graphics/elephant174-before.jpg) | ![Elephant at 30×, 173 m after](graphics/elephant174-after.jpg) |
+| ![Lion at 24×, 88 m before](graphics/lion88-before.jpg) | ![Lion at 24×, 88 m after](graphics/lion88-after.jpg) |
+
+The [desktop view at 35×](graphics/zebra-desktop.jpg) shows the slight background blur on High in Chromium. WebKit, Low and Medium keep the single-pass view. The detailed meshes load in a worker and the scope can use up to four at a time. The [ostrich](graphics/ostrich32.jpg) uses a separate feather model with an updated neck, legs, eyes and beak.
+
+For a movement check, pan across a herd and let an animal leave the edge of the sight. Check that the grass stays in place, then watch the idle animals for grazing pauses, breathing and tail movement. Lower the scope near the truck to check that shadows return to the player.
+
 ## A Day in the Bush
 
 [Watch the opening film](../docs/film/reserve.mp4) or use the expand icon on the title screen. The 60-second loop uses 20 licensed clips to cover all 17 species in the game. The closing and opening frames are consecutive moments of the same lion portrait. The edit moves from sunrise and grazing animals into a closer encounter with a cheetah, then follows the herds down to water and out into the sunset.
@@ -66,7 +111,11 @@ These WebKit captures use a touch viewport at 844 × 390 and a staged zebra 124 
 
 ![The rifle scope at 4× with a zebra 28 metres away](scope.jpg)
 
-This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, put the crosshair on an animal and hold the right mouse button or tap the sight. Pinch across the scope to zoom on touchscreens, or use the wheel or + and −. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+This Chromium capture uses a staged animal position and manually advanced ticks to check the dot, readout and line of sight. To try it in Safari mode, center the crosshair on an animal and tap Space, hold the right mouse button or tap the sight. Pinch on a trackpad or touchscreen, or use the wheel or + and −. Check that the sight stays aligned, then lower it and raise it again to verify the zoom setting.
+
+### Desktop controls
+
+Run `node tests/controls.cjs` for the captured Chromium mouse and the WebKit fallback. The test moves the mouse through a complete turn, checks strafing, switches between Space and right-click, and exercises a turn and countersteer in the truck. It sends synthetic Ctrl-wheel and Safari gesture events for pinch, including overlapping events and a reversal at full magnification.
 
 ### Tracking moving wildlife
 
@@ -87,6 +136,9 @@ For an on-device check, start at 3×, hold a slow diagonal pan, then pinch to 35
 - The expedition checks exercise herd separation, driving, reload, raids, death, Explorer safety, weather, a real photo capture and a rendered WebGL frame. A separate WebKit smoke check ran the ordinary animation loop through start, acceleration and pause.
 
 ## On-device checks still needed
+
+- [ ] On a Mac trackpad in Safari and Chrome, walk diagonally and turn with one finger. Tap Space and spread and pinch between 1× and 35×. Confirm that the dot stays on target and the page scale stays fixed.
+- [ ] In the truck, turn through a bend while looking to one side. Stop moving the mouse and check that the chase camera settles behind you. Press Esc and resume, then try the same sequence with mouse capture blocked.
 
 - [ ] In iPhone Safari, try both orientations with the browser bars visible and hidden. Check reachability around the home indicator and camera cutout, then mirror the layout.
 - [ ] Walk with the left stick and aim with the right thumb. Pinch from 3× down to 1× and spread to 35× in portrait and landscape. The page should stay put.

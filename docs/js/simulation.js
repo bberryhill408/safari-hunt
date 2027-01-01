@@ -8,9 +8,10 @@ export function fixedClock(step) {
     },
     advance(seconds) {
       carry += Math.min(8 * TICK, Math.max(0, seconds));
+      const ticks = Math.floor((carry + 1e-9) / TICK);
       while (carry + 1e-9 >= TICK) {
         carry -= TICK;
-        step(TICK);
+        step(TICK, ticks);
       }
       return Math.max(0, carry / TICK);
     },

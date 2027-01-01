@@ -1,7 +1,7 @@
-import { sfx } from './audio.js';
 import { ground, WATER, collide, lerp } from './world.js';
 import { turn } from './animals.js';
 import { damp } from './simulation.js';
+import { stride, RUN_SPEED } from './stride.js';
 import { outfit } from './ranger.js';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
@@ -31,10 +31,10 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
     const deep = ground(man.p.x, man.p.z) < WATER - 0.45;
     const scope = gun.aim || gun.optics;
     man.duck = damp(man.duck, input.crouch && !deep ? 1 : 0, 12, dt);
-    const run = input.sprint && !scope && !input.crouch;
-    const speed = deep ? 1.8 : input.crouch ? 1.35 : scope ? 1.95 : run ? 7.5 : 3.85;
+    const run = input.sprint && !scope && !input.crouch && !deep;
+    const speed = deep ? 1.8 : input.crouch ? 1.35 : scope ? 1.95 : run ? RUN_SPEED : 3.55;
     const a = cam.yaw + Math.atan2(-mx, my),
-      target = mag * speed;
+      target = speed * (run ? Math.min(1, mag / 0.83) : mag);
     man.vx = damp(man.vx, target * Math.sin(a), mag ? 14 : 20, dt);
     man.vz = damp(man.vz, target * Math.cos(a), mag ? 14 : 20, dt);
     man.speed = Math.hypot(man.vx, man.vz);
@@ -48,20 +48,22 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
         : mag > 0.1
           ? a
           : man.yaw;
-    // The touch scope, rifle and walking axes turn together, including
-    // the first frame after a wide swipe and before a release-to-fire shot.
-    man.yaw = input.touch && cam.lens === 'rifle' ? cam.yaw : turn(man.yaw, face, dt * 12);
+    // Keep the hunter facing the sight during a flick, strafe or backpedal.
+    const followView = input.mouseLook || (input.touch && cam.lens === 'rifle');
+    man.yaw = followView ? cam.yaw : turn(man.yaw, face, dt * 12);
+    const prevX = man.p.x,
+      prevZ = man.p.z;
     if (man.speed > 0.04) {
       man.p.x += man.vx * dt;
       man.p.z += man.vz * dt;
       collide(man.p, 0.35);
-      if ((man.foot -= dt * man.speed) <= 0) {
-        man.foot = run ? 1.9 : 1.34;
-        sfx.step(deep, input.crouch);
-      }
     }
     blockTruck(car);
     if (raid.truck.root.visible) blockTruck(raid.car);
+    // Use actual movement after collisions for stride, audio and wildlife.
+    const travelled = Math.min(man.speed * dt, Math.hypot(man.p.x - prevX, man.p.z - prevZ));
+    man.speed = dt > 0 ? travelled / dt : 0;
+    man.running = run && mag > 0 && man.speed > 4.25;
     game.crouch = input.crouch || man.speed < 1;
   }
 
@@ -80,15 +82,19 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
     hunter.arms.visible = true;
     if (sit) {
       hunter.body.position.y = 0;
+      hunter.bones[1].rotation.set(0, 0, 0);
+      hunter.bones[11].rotation.set(0, 0, 0);
+      hunter.bones[14].rotation.set(0, 0, 0);
+      hunter.head.rotation.x = 0;
       for (const l of L) {
-        l.hip.rotation.x = -1.45;
+        l.hip.rotation.set(-1.45, 0, 0);
         l.knee.rotation.x = 1.3;
       }
       hunter.arms.rotation.set(0.75, 0.5, 0);
       hunter.body.rotation.set(0, 0, 0);
       hunter.head.rotation.y = -car.steer * 0.4;
       hunter.gun.visible = false;
-      hunter.solve();
+      hunter.solve(false, true);
       return;
     }
     hunter.gun.visible = !game.explorer && !gun.optics;
@@ -101,22 +107,8 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
       hunter.body.position.y = lerp(hunter.body.position.y, 0.15, dt * 6);
       return;
     }
-    const run = man.speed > 4.5;
-    man.phase += man.speed * dt * (run ? 1.75 : 2.5);
-    const amp = clamp(man.speed / 5, 0, 1) * 0.85,
-      f = man.phase,
-      dirSign = Math.cos((man.dir ?? 0) - man.yaw) < -0.3 ? -1 : 1;
-    L.forEach((l, i) => {
-      const q = f + i * Math.PI;
-      l.hip.rotation.x = -Math.sin(q) * amp * dirSign;
-      l.knee.rotation.x = Math.max(0, Math.cos(q)) * amp * 1.3;
-    });
-    for (const leg of L) {
-      leg.hip.rotation.x -= man.duck * 0.95;
-      leg.knee.rotation.x += man.duck * 1.85;
-    }
-    hunter.body.position.y = -man.duck * 0.43 + Math.abs(Math.cos(f)) * 0.05 * amp;
-    hunter.body.rotation.x = lerp(hunter.body.rotation.x, run ? 0.16 : man.duck * 0.24, dt * 8);
+    const amp = stride(hunter, man, dt, clock);
+    const f = man.phase;
     const reloadPose = gun.reload > 0 ? Math.sin((Math.PI * gun.reload) / gun.spec.reload) : 0;
     const idle = Math.sin(clock * 2.7) * 0.013 * (1 - amp);
     const up = gun.aim || gun.fire || man.shotT > 0,
@@ -124,24 +116,31 @@ export function createMovement(hunter, man, game, car, raid, cam, gun, input) {
       A = hunter.arms.rotation;
     A.x = lerp(
       A.x,
-      (up ? pitch - (gun.aim ? 0.03 : 0.06) - cam.kick * 2 : 0.62 + Math.sin(f * 2) * 0.05 * amp) +
+      (up
+        ? pitch - (gun.aim ? 0.03 : 0.06) - cam.kick * 2
+        : 0.61 - 0.34 * man.effort + Math.sin(f * 2) * 0.055 * amp) +
         idle -
         0.46 * reloadPose,
       k,
     );
-    A.y = lerp(A.y, (up ? 0.02 : 0.55) - reloadPose * 0.33, k);
+    A.y = lerp(A.y, (up ? 0.02 : 0.36 + 0.39 * man.effort) - reloadPose * 0.33, k);
     A.z = lerp(A.z, 0.8 * reloadPose, k);
+    // Bring the stock up to the shoulder as the scope comes to eye level.
+    if (gun.kind === 'rifle') {
+      W.position.x = lerp(W.position.x, gun.aim ? -0.092 : -0.13, k);
+      W.position.y = lerp(W.position.y, gun.aim ? 0.151 : 0.07, k);
+    }
     hunter.gun.position.z =
-      (revolver ? 0.34 : gun.kind === 'rifle' ? 0.235 : 0.27) - cam.kick * 1.6 - reloadPose * 0.09;
-    hunter.body.rotation.z = damp(
-      hunter.body.rotation.z,
-      -(man.vx * Math.cos(man.yaw) - man.vz * Math.sin(man.yaw)) * 0.025,
-      9,
-      dt,
+      (revolver ? 0.37 - 0.054 * man.effort : gun.kind === 'rifle' ? 0.235 : 0.27) -
+      cam.kick * 1.6 -
+      reloadPose * 0.09;
+    hunter.head.rotation.x = lerp(
+      hunter.head.rotation.x,
+      (up ? pitch * 0.6 : 0) - hunter.bones[1].rotation.x * 0.83,
+      k,
     );
-    hunter.head.rotation.x = lerp(hunter.head.rotation.x, up ? pitch * 0.6 : 0, k);
     hunter.head.rotation.y = up ? 0 : clamp(turn(0, cam.yaw - man.yaw, 9), -0.7, 0.7);
-    hunter.solve();
+    hunter.solve(game.explorer || gun.optics, false, 0.33 * amp * Math.cos(f));
   }
   return { walk, poseHunter };
 }

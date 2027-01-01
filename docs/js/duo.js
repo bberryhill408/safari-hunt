@@ -1,5 +1,6 @@
 import { buildHuman, buildTruck } from './actors.js';
 import { createMovement } from './movement.js';
+import { RUN_SPEED } from './stride.js';
 import { angleDelta } from './simulation.js';
 import { herdPlayback } from './herd-motion.js';
 import { packTruck } from './cargo.js';
@@ -73,7 +74,7 @@ function partner(scene) {
       man.vx = s === 1 ? 0 : (dx * s) / dt;
       man.vz = s === 1 ? 0 : (dz * s) / dt;
       man.dir = Math.atan2(man.vx, man.vz);
-      man.speed = Math.min(8, Math.hypot(man.vx, man.vz));
+      man.speed = Math.min(RUN_SPEED, Math.hypot(man.vx, man.vz));
 
       man.p.lerp({ x, y, z }, s);
       man.yaw = cam.yaw = rotate(man.yaw, yaw, s);
@@ -118,7 +119,11 @@ export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start
     try {
       await navigator.clipboard.writeText(value);
       if (dialog.open) note.textContent = 'Copied. Send the link to your friend.';
-      else status.textContent = 'Invite copied';
+      else if (document.body.classList.contains('paused')) {
+        const button = $('shareRoom');
+        button.textContent = 'Invite copied';
+        setTimeout(() => (button.textContent = 'Copy invite link'), 2000);
+      } else status.textContent = 'Invite copied';
     } catch {
       if (dialog.open) {
         link.focus();
@@ -254,6 +259,7 @@ export function createDuo({ scene, game, man, car, cam, gun, animals, sky, start
   $('together').onclick = () => setup(!!invite());
   $('roomClose').onclick = () => dialog.close();
   $('copyInvite').onclick = copy;
+  $('shareRoom').onclick = copy;
   status.onclick = () => {
     if (seat?.host) copy();
   };

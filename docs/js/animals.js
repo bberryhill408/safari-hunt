@@ -1,3 +1,4 @@
+import { secondaryMotion } from './wildlife-rig.js';
 import * as THREE from '../lib/three.module.min.js';
 import { rr } from './geo.js';
 import { ground, riverDist, riverX, collide, boom, cover, WATER, BOUND, lerp } from './world.js';
@@ -6,6 +7,7 @@ import { models, skinned } from './assets.js';
 import { sfx } from './audio.js';
 
 const tmp = new THREE.Vector3(),
+  jointEnd = new THREE.Vector3(),
   turn = (a, b, m) => {
     let d = (b - a) % (Math.PI * 2);
     if (d > Math.PI) d -= Math.PI * 2;
@@ -16,7 +18,6 @@ export { turn };
 
 /** How far each grazer lowers its head to feed. */
 const GRAZE = {
-  giraffe: 0.35,
   zebra: 0.95,
   impala: 1,
   kudu: 0.7,
@@ -31,6 +32,9 @@ const GRAZE = {
 };
 const walkOffsets = [0, 0.5, 0.25, 0.75];
 const runOffsets = [0, 0.1, 0.49, 0.59];
+// A giraffe is almost four metres long. Its half-width is a poor
+// estimate of the space taken by the neck, shoulders and hindquarters.
+const giraffeGap = (a, b) => 0.55 * (a.length * a.scale + b.length * b.scale);
 class Animal {
   constructor(kind, herd, i, scene) {
     this.kind = kind;
@@ -72,6 +76,25 @@ class Animal {
       this.p.x = riverX(h.z) + rr(-4, 4);
     }
     collide(this.p, Math.max(0.5, this.radius * this.scale * 0.82));
+    if (this.kind === 'giraffe') {
+      // Use the original random seed, even for a rejected placement.
+      // A golden-angle search keeps the rest of the reserve reproducible.
+      for (let i = 1; i <= 24; i++) {
+        if (
+          !h.list.some(
+            (b) =>
+              b !== this &&
+              !b.dead &&
+              Math.hypot(this.p.x - b.p.x, this.p.z - b.p.z) < giraffeGap(this, b) + 1,
+          )
+        )
+          break;
+        const angle = a + i * 2.39996323;
+        const distance = h.r * Math.sqrt(((r * r) / (h.r * h.r) + i * 0.381966) % 1);
+        this.p.set(h.x + Math.cos(angle) * distance, 0, h.z + Math.sin(angle) * distance);
+        collide(this.p, 0.5);
+      }
+    }
     this.root.rotation.y = this.yaw = rr(0, 6.28);
     this.hp = this.spec.hp;
     this.state = 'idle';
@@ -112,7 +135,9 @@ class Animal {
     // cull distance while the terrain behind it is still in clear view.
     this.root.visible = this.dead < 25 && (d < 260 || (!!looking && d < g.sightRange));
     const focused = looking && this.root.visible;
-    this.detail(d < (this.near ? 30 : 27) * (focused ? Math.max(2.2, g.zoom) : 1));
+    this.mesh.castShadow = d < 45 || !!focused;
+    const size = Math.min(1.7, Math.max(1, this.model.height * this.scale * 0.62));
+    this.detail(d < (this.near ? 30 : 27) * (focused ? Math.max(2.2, g.zoom * 1.35 * size) : 1));
     return focused;
   }
   set(s, t = 0) {
@@ -134,7 +159,6 @@ class Animal {
       dx = foe.x - p.x,
       dz = foe.z - p.z,
       d = Math.hypot(dx, dz);
-    this.mesh.castShadow = d < 45;
     const inSight = this.detailForView(g, d);
     if (this.dead) {
       this.dead += dt;
@@ -283,12 +307,23 @@ class Animal {
         const ox = p.x - o.p.x,
           oz = p.z - o.p.z,
           q = ox * ox + oz * oz,
-          min = (this.radius * this.scale + o.radius * o.scale) * 1.25;
+          min =
+            this.kind === 'giraffe'
+              ? giraffeGap(this, o) + 1.4
+              : (this.radius * this.scale + o.radius * o.scale) * 1.25;
         if (q < min * min && q > 0.0001) {
           const l = Math.sqrt(q),
             f = (min - l) * 2.5;
           separateX += (ox / l) * f;
           separateZ += (oz / l) * f;
+          if (this.kind === 'giraffe' && want > 0) {
+            // Steer past an oncoming neighbour even in a head-on run.
+            const closing = -(Math.sin(dir) * ox + Math.cos(dir) * oz) / l;
+            const turnAside = (want * Math.max(0, closing) * Math.min(1, min - l)) / l;
+            // Cancel the inward component before reaching the hard gap.
+            separateX += (ox - oz) * turnAside;
+            separateZ += (oz + ox) * turnAside;
+          }
         }
       }
     // Avoidance changes the desired heading. Adding separation directly to
@@ -307,6 +342,19 @@ class Animal {
       prevZ = p.z,
       fx = Math.sin(this.yaw),
       fz = Math.cos(this.yaw);
+    if (this.kind === 'giraffe' && this.speed > 0 && dt > 0) {
+      for (const b of this.herd.list) {
+        if (b === this || b.dead) continue;
+        const x = b.p.x - p.x,
+          z = b.p.z - p.z;
+        const distance = Math.hypot(x, z),
+          gap = giraffeGap(this, b);
+        const closing = fx * x + fz * z;
+        if (closing <= 0 || distance > gap + this.speed * dt) continue;
+        // Shorten a closing step instead of pushing either animal sideways.
+        this.speed = Math.min(this.speed, Math.max(0, ((distance - gap) * distance) / (closing * dt)));
+      }
+    }
     p.x += fx * this.speed * dt;
     p.z += fz * this.speed * dt;
     // Keep bodies from passing through the hunter.
@@ -369,6 +417,7 @@ class Animal {
       T = this.age + this.fallSeed();
     if (this.kind === 'elephant') {
       this.elephantGait(dt, leg, T);
+      secondaryMotion(this, T);
       return;
     }
     if (croc) {
@@ -401,15 +450,23 @@ class Animal {
       const bend = Math.sin(Math.PI * swing) * (0.53 + 0.54 * gallop);
       // Rest angles describe the *forward* offset of the sculpted leg.
       // A positive X rotation on a hanging leg moves the foot back.
-      this.legs[i].rotation.x =
-        (m.rest[i] - Math.asin(stride * duty * sweep) - bend * (rear ? 0.46 : 0.34)) * this.gait;
+      // Some models were captured mid-stride. Bring splayed legs under
+      // the hips at rest while keeping a slight stagger between the feet.
+      const stance = m.biped ? 0 : Math.max(0, Math.abs(m.rest[i]) - 0.075) * Math.sign(m.rest[i]);
+      this.legs[i].rotation.x = lerp(
+        stance,
+        m.rest[i] - Math.asin(stride * duty * sweep) - bend * (rear ? 0.46 : 0.34),
+        this.gait,
+      );
       this.shins[i].rotation.x = bend * this.gait;
     }
     this.tilt.position.y = leg * this.gait * (-0.028 + Math.sin(2 * f) * (0.012 + 0.045 * gallop));
     this.tilt.rotation.x += Math.sin(f + 1.2) * 0.05 * gallop;
     this.tail.rotation.x = gallop * 0.35;
     this.tail.rotation.y = Math.sin(T * 1.7) * 0.25 * (Math.sin(T * 0.37) > 0 ? 1 : 0.2);
-    const eat = v < 0.15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0;
+    const feeding = v < 0.15 && !this.goal && this.state === 'idle' && !this.spec.aggro;
+    const watch = Math.sin(T * 0.65 + 0.63 * Math.sin(T * 0.41)) > 0.65;
+    const eat = feeding && (!watch || this.kind === 'baboon') ? 1 : 0;
     this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
     if (this.kind === 'baboon') {
       // Resting baboons sit upright.
@@ -428,8 +485,10 @@ class Animal {
       Math.sin(f) * (0.02 + 0.03 * gallop) * Math.min(1, v) +
       Math.sin(T * 1.1) * 0.015 +
       (this.state === 'attack' ? 0.1 - this.lunge * 0.4 : 0);
-    if (!eat && v < 0.1) this.head.rotation.y = Math.sin(T * 0.6) * 0.35;
-    else this.head.rotation.y *= 0.9;
+    const glance = !eat && v < 0.1 ? Math.sin(T * 0.6) * 0.35 : 0;
+    this.head.rotation.y = lerp(this.head.rotation.y, glance, 1 - Math.exp(-dt * 7));
+    if (feeding && eat) this.head.rotation.x += 0.045 * this.graze * Math.sin(T * 3.7);
+    secondaryMotion(this, T);
   }
   // Elephants keep a four-beat gait even at speed. Advance phase by distance
   // and sweep each planted foot backwards at the body's forward speed.
@@ -447,10 +506,11 @@ class Animal {
       const sweep = phase < duty ? 0.5 - phase / duty : swing * swing * (3 - 2 * swing) - 0.5;
       const bend = Math.sin(Math.PI * swing) * (0.4 + pace * 0.2);
       this.legs[i].rotation.x =
-        (this.model.rest[i] - Math.asin(stride * duty * sweep) - bend * 0.35) * this.gait;
+        this.model.rest[i] * (0.85 + 0.15 * this.gait) -
+        (Math.asin(stride * duty * sweep) + bend * 0.35) * this.gait;
       this.shins[i].rotation.x = bend * this.gait;
     }
-    this.tilt.position.y = -leg * (0.025 + Math.cos(2 * this.phase) * 0.009) * this.gait;
+    this.tilt.position.y = -leg * (0.025 + Math.cos(2 * this.phase) * 0.009 * this.gait);
     this.tail.rotation.y = Math.sin(time * 1.7) * 0.16;
     this.head.rotation.x = Math.sin(2 * this.phase) * 0.025 * this.gait + Math.sin(time * 1.1) * 0.012;
   }
@@ -483,15 +543,27 @@ class Animal {
     if (this.model.joints[1][1] > 0.55)
       for (const q of [half, -half])
         ball(tmp.set(0, y * 0.45, z + q).applyMatrix4(this.tilt.matrixWorld), br * 0.55 * S, false);
-    if (this.kind === 'giraffe')
-      for (let i = 1; i < 5; i++)
-        ball(
-          tmp
-            .set(0, ((sk[1] - nk[1]) * i) / 5, ((sk[2] - nk[2]) * i) / 5)
-            .applyMatrix4(this.head.matrixWorld),
-          0.25 * S,
-          false,
-        );
+    if (this.kind === 'giraffe') {
+      // Follow the same articulated bones that are rendered, including
+      // when the shot lands during a glance or a zoom transition.
+      for (const [from, to] of [
+        [9, 12],
+        [12, 13],
+      ]) {
+        jointEnd.setFromMatrixPosition(this.bones[to].matrixWorld);
+        for (let i = 1; i <= 5; i++)
+          ball(
+            tmp.setFromMatrixPosition(this.bones[from].matrixWorld).lerp(jointEnd, i / 5),
+            (from === 9 ? 0.24 : 0.17) * S,
+            false,
+          );
+      }
+      const poll = this.bones[13].matrixWorld;
+      ball(tmp.set(0, 0.072, 0.22).applyMatrix4(poll), 0.193 * S, true);
+      ball(tmp.set(0, -0.023, 0.45).applyMatrix4(poll), 0.14 * S, true);
+      ball(tmp.set(0, -0.174, 0.64).applyMatrix4(poll), 0.118 * S, true);
+      return best;
+    }
     ball(
       tmp.set(0, sk[1] - nk[1], sk[2] - nk[2]).applyMatrix4(this.head.matrixWorld),
       this.model.skullR * S,
@@ -514,7 +586,8 @@ class Herd {
     this.x = x === 'r' ? riverX(z) : x;
     this.z = z;
     this.r = r;
-    this.list = Array.from({ length: n }, (_, i) => new Animal(kind, this, i, scene));
+    this.list = [];
+    for (let i = 0; i < n; i++) this.list.push(new Animal(kind, this, i, scene));
   }
   flee(t = 7, threat = null) {
     if (this.kind === 'baboon' && this.list.some((a) => !a.dead && a.state !== 'flee')) sfx.call('baboon');

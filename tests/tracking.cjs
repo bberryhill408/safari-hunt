@@ -24,6 +24,9 @@ async function track(engine) {
     await page.waitForFunction(() => window.dbg);
     await page.tap('#go');
     await page.tap('#aim');
+    await page.waitForFunction(
+      () => dbg.animals.all.find((a) => a.kind === 'zebra').model.geos.portrait !== undefined,
+    );
     const ready = await page.evaluate(async () => {
       const { ground, collide } = await import('./js/world.js');
       const { obstruction } = await import('./js/sight.js');
@@ -34,18 +37,16 @@ async function track(engine) {
       cam.yaw = 0.24;
       cam.pitch = 0;
       const send = (type, x, id = 53) =>
-        document
-          .getElementById('pad')
-          .dispatchEvent(
-            new PointerEvent(type, {
-              pointerType: 'touch',
-              pointerId: id,
-              clientX: x,
-              clientY: 155,
-              bubbles: true,
-              cancelable: true,
-            }),
-          );
+        document.getElementById('pad').dispatchEvent(
+          new PointerEvent(type, {
+            pointerType: 'touch',
+            pointerId: id,
+            clientX: x,
+            clientY: 155,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
       send('pointerdown', 400, 51);
       send('pointerdown', 444, 52);
       send('pointermove', 140, 51);
@@ -122,6 +123,8 @@ async function track(engine) {
           subject.speed,
           dbg.cam.zoom,
           window.crossingFrames.length,
+          subject.mesh.geometry === subject.model.geos.portrait,
+          subject.mesh.castShadow,
         ];
       }, ticks);
       if (process.env.SCOPE_CAPTURES)
@@ -134,6 +137,8 @@ async function track(engine) {
       assert.match(shot[0], /^Zebra/);
       assert.ok(shot[1] > 12.9 && shot[2] === 35);
       assert.equal(shot[3], index + 1);
+      assert.equal(shot[4], true, 'highest detail on subject');
+      assert.equal(shot[5], true, 'scoped wildlife casts shadows');
     }
     const frames = await page.evaluate(() => window.crossingFrames);
     for (let i = 1; i < frames.length; i++) {

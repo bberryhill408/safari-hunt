@@ -1,15 +1,16 @@
 import * as THREE from '../lib/three.module.min.js';
 import { ground, WATER } from './world.js';
-import { contactMaterial } from './materials.js';
+import { contactMaterial, wetness } from './materials.js';
 export function groundEffects(scene, camera, game, animals, raid, car, man, hunter) {
   const blobs = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
     contactMaterial(),
-    animals.all.length + 9,
+    animals.all.length + 11,
   );
   blobs.frustumCulled = false;
   scene.add(blobs);
   const slot = new THREE.Object3D(),
+    foot = new THREE.Vector3(),
     upv = new THREE.Vector3(0, 1, 0),
     tn = new THREE.Vector3(),
     spinQ = new THREE.Quaternion();
@@ -36,7 +37,23 @@ export function groundEffects(scene, camera, game, animals, raid, car, man, hunt
       )
         put(a.p.x, a.p.z, a.yaw, a.radius * 1.3 * a.scale, a.length * 0.5 * a.scale);
     put(car.p.x, car.p.z, car.yaw, 1.45, 2.7);
-    if (!game.driving && hunter.root.visible) put(man.p.x, man.p.z, 0, 0.5, 0.5);
+    if (!game.driving && hunter.root.visible) {
+      put(man.p.x, man.p.z, man.yaw, 0.54, 0.67);
+      // Use each boot's interpolated position so its shadow follows the
+      // planted foot on slopes and shrinks as the heel lifts.
+      for (const id of [11, 14]) {
+        hunter.bones[id].getWorldPosition(foot);
+        const weight = 1 - THREE.MathUtils.smoothstep(foot.y - ground(foot.x, foot.z), 0.15, 0.34);
+        if (weight > 0.02)
+          put(
+            foot.x + 0.06 * Math.sin(man.yaw),
+            foot.z + 0.06 * Math.cos(man.yaw),
+            man.yaw,
+            0.166 * weight,
+            0.28 * weight,
+          );
+      }
+    }
     if (raid.truck.root.visible) put(raid.car.p.x, raid.car.p.z, raid.car.yaw, 1.4, 2.8);
     for (const g of raid.gang) if (g.on && !g.aboard) put(g.p.x, g.p.z, 0, 0.5, 0.5);
     blobs.count = n;
@@ -101,6 +118,11 @@ export function groundEffects(scene, camera, game, animals, raid, car, man, hunt
   return {
     moveDust,
     contact,
+    footfall(id) {
+      if (wetness.value > 0.36) return;
+      hunter.bones[id].getWorldPosition(foot);
+      kick(foot.x, foot.z, 0.28, 0.17 * (1 - wetness.value));
+    },
     reset() {
       for (const d of dust) {
         d.visible = false;

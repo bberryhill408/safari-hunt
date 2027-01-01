@@ -30,6 +30,32 @@ function reach(m, bones, i, target, pole) {
   T.set(el[0] - sh[0], el[1] - sh[1], el[2] - sh[2]).normalize(); Q.setFromUnitVectors(T, E.clone().sub(S).normalize()); bones[i].quaternion.copy(Q);
   T.set(ha[0] - el[0], ha[1] - el[1], ha[2] - el[2]).normalize(); D.multiplyScalar(d).add(S).sub(E).normalize(); QI.setFromUnitVectors(T, D); bones[i + 1].quaternion.copy(Q.invert()).multiply(QI);
 }
+// Match the operator's wrists to the grip after solving the elbow.
+// Hand orientation is expressed relative to the rotated forearm.
+const wrist = new THREE.Quaternion();
+function gloves(m, bones, arms, gun, free, drive, swing) {
+  arms.updateMatrix();
+  gun.updateMatrix();
+  for (const side of [-1, 1]) {
+    const right = side < 0, i = right ? 6 : 3;
+    if (drive) {
+      at.set(side * .18, .115, .382);
+      wrist.setFromAxisAngle(UP, -.3*side);
+    } else if (free) {
+      at.set(side * .24, -.225 + .12*Math.abs(swing), .143 + side*swing);
+      wrist.setFromAxisAngle(ACROSS, 1.11 - side*swing*1.6);
+    } else {
+      at.set(...(right ? gun.grip : gun.fore));
+      at.x += .023 * side;
+      at.z -= .028;
+      at.applyMatrix4(gun.matrix).applyMatrix4(arms.matrix);
+      wrist.copy(arms.quaternion).multiply(gun.quaternion);
+    }
+    reach(m, bones, i, at, right ? ELBOW_R : ELBOW_L);
+    bones[i+2].quaternion.copy(QI).invert().multiply(wrist);
+  }
+}
+const UP = new V(0,1,0), ACROSS = new V(1,0,0);
 const ELBOW_R = new V(-.75, -1, -.1), ELBOW_L = new V(.35, -1, 0), at = new V();
 export function buildHuman(kind, guns, tint) {
   const m = models[kind], key = kind + (tint || ''), mat = mats[key] ||= surfaceDetail(
@@ -39,12 +65,13 @@ export function buildHuman(kind, guns, tint) {
   const chest = m.joints[1], arms = new THREE.Group(); arms.position.set(0, m.joints[3][1] - .02 - chest[1], .04 - chest[2]); bones[1].add(arms);
   const held = {}; for (const g of guns) { held[g] = buildGun(g); held[g].position.set(-.13, .07, .27); held[g].visible = false; arms.add(held[g]); }
   const o = {
-    root, body, bones, arms, head: bones[2], legs: [[9, 10], [12, 13]].map(([a, b]) => ({ hip: bones[a], knee: bones[b] })), gun: null,
+    root, body, bones, arms, skin:sk, model:m, partner:!!tint, head: bones[2], legs: [[9, 10], [12, 13]].map(([a, b]) => ({ hip: bones[a], knee: bones[b] })), gun: null,
     hold(g) { for (const k in held) held[k].visible = k === g; o.gun = held[g]; },
     /** Hands follow wherever the gun points. */
     solve() { arms.updateMatrix(); const g = o.gun; g.updateMatrix(); reach(m, bones, 6, at.set(...g.grip).applyMatrix4(g.matrix).applyMatrix4(arms.matrix).add(BACK), ELBOW_R); reach(m, bones, 3, at.set(...g.fore).applyMatrix4(g.matrix).applyMatrix4(arms.matrix).add(BACK), ELBOW_L); }
   };
   if (kind === 'hunter' && held.rifle) {
+    o.solve = (free=false, drive=false, swing=0) => gloves(m,bones,arms,o.gun,free,drive,swing);
     o.slung = slungRifle();
     bones[1].add(o.slung);
   }

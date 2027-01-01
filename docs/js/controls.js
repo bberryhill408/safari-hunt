@@ -20,16 +20,37 @@ export function createControls(actions) {
     stick = $('stick'),
     knob = $('knob'),
     root = document.documentElement;
-  const input = { ...blank, cursor: null, press: null, touch: matchMedia('(pointer:coarse)').matches };
+  const input = {
+    ...blank,
+    cursor: null,
+    press: null,
+    mouseLook: false,
+    touch: matchMedia('(pointer:coarse)').matches,
+  };
   const contacts = new Map(),
     keys = new Set();
-  const playing = () => actions.mode() === 'play';
+  const playing = () => actions.mode() === 'play' && !$('duoPanel').open;
+  let lastForward = -Infinity,
+    lastKey,
+    doubleRun = false;
+  // Mirror the default Shift binding unless the other Shift has a custom action.
+  const alternateShift = () => {
+    const other = bindings.sprint === 'ShiftLeft' ? 'ShiftRight' : 'ShiftLeft';
+    return bindings.sprint.startsWith('Shift') && !Object.values(bindings).includes(other) ? other : null;
+  };
   let joy = null,
     pinch = null,
     mouseDown = false,
     heldAim = false,
     selection = 0,
     wasLocked = false;
+  let wheel = 0,
+    wheelTime = 0,
+    gestureScale = null;
+  let edgeX = 0,
+    edgeY = 0,
+    previous = null,
+    keySteer = 0;
   let wasDriving = false,
     previousButtons = 0,
     padFire = false;
@@ -45,13 +66,26 @@ export function createControls(actions) {
     hud.style.setProperty('--aim-y', e.clientY + 'px');
     root.setAttribute('data-mouse', '');
   }
+  function clearMotion() {
+    previous = null;
+    edgeX = edgeY = 0;
+  }
   function center() {
+    // Entering or leaving the truck resets held keys. Keep the last
+    // screen sample so the next unlocked mouse movement still counts.
+    if (playing()) edgeX = edgeY = 0;
+    else clearMotion();
     input.cursor = input.press = null;
     root.removeAttribute('data-mouse');
   }
   function touchMode(touch) {
     if (input.touch === touch) return;
-    if (touch) center();
+    if (touch) {
+      clearMotion();
+      center();
+      if (document.pointerLockElement === pad) document.exitPointerLock();
+    }
+    input.mouseLook = !touch && !settings.freeCursor;
     input.touch = touch;
     root.toggleAttribute('data-touch', touch);
   }
@@ -67,6 +101,12 @@ export function createControls(actions) {
     root.removeAttribute('data-pinch');
     showTurn(0);
     keys.clear();
+    lastForward = -Infinity;
+    doubleRun = false;
+    document.body.classList.remove('sprinting');
+    wheel = keySteer = 0;
+    gestureScale = null;
+    input.mouseLook = !input.touch && !settings.freeCursor;
     rest();
     mouseDown = padFire = false;
     center();
@@ -81,18 +121,18 @@ export function createControls(actions) {
     reset();
     if (playing()) actions.pause();
   }
+  // Request capture during the click that starts/resumes play. A multiplayer
+  // join can finish outside user activation, so retry on the next pad click.
   function lock() {
-    if (!playing() || !actions.driving() || input.touch || document.pointerLockElement) return;
-    // Mobile Safari and embedded previews can lack pointer lock. Mouse look
-    // remains available with an unlocked cursor over the play area.
+    if (!playing() || input.touch || settings.freeCursor || document.pointerLockElement) return;
     try {
       pad.requestPointerLock?.()?.catch?.(() => {});
-    } catch {}
+    } catch {
+      // Embedded frames may block capture. The edge controls stay active.
+    }
   }
-  const resume = () => {
-    actions.resume();
-    lock();
-  };
+  $('duoPanel').addEventListener('close', lock);
+  const resume = actions.resume;
   const modes = [
     ['safariMode', 'Track wildlife and survive the hunt.'],
     ['explorerMode', 'Explore safely with a camera.'],
@@ -110,7 +150,6 @@ export function createControls(actions) {
   });
   function launch(continuing) {
     actions.start(continuing, selection !== 0, selection === 2 && !continuing);
-    lock();
     // Returning to the menu should put the player's checkpoint first.
     selection = 0;
     $('launch').classList.remove('fresh');
@@ -147,13 +186,15 @@ export function createControls(actions) {
     if (actions.driving() !== before) {
       reset();
       wasDriving = actions.driving();
-      if (wasDriving) lock();
-      else if (document.pointerLockElement === pad) document.exitPointerLock?.();
+      lock();
     }
   }
   const commands = {
     drive: toggleDrive,
-    aim: () => actions.aim(!actions.isAiming()),
+    aim: () => {
+      heldAim = false;
+      actions.aim(!actions.isAiming());
+    },
     crouch: () => {
       input.crouch = !input.crouch;
       $('crouch').classList.toggle('on', input.crouch);
@@ -196,6 +237,7 @@ export function createControls(actions) {
 
   function look(dx, dy, scale = 1) {
     if (!playing() || !Number.isFinite(dx + dy)) return;
+    if (!dx && !dy) return;
     const speed = (actions.isAiming() ? settings.aimSpeed : settings.sensitivity) * scale;
     actions.look(dx * speed, dy * (settings.invert ? -speed : speed));
   }
@@ -206,13 +248,17 @@ export function createControls(actions) {
     if (!playing()) return;
     e.preventDefault();
     touchMode(false);
-    if (actions.driving()) return lock();
-    point(e);
+    input.mouseLook = !settings.freeCursor;
+    lock();
+    if (actions.driving()) return;
+    if (settings.freeCursor) point(e);
     if (e.button === 2) {
-      heldAim = !settings.toggleAim;
-      actions.aim(heldAim || !actions.isAiming());
+      if (settings.toggleAim) command('aim');
+      else if (!actions.isAiming()) {
+        heldAim = true;
+        actions.aim(true);
+      }
     } else if (e.button === 0) {
-      // A quick click and flick can both happen between simulation ticks.
       input.press = input.cursor;
       mouseDown = input.tap = true;
     }
@@ -224,45 +270,110 @@ export function createControls(actions) {
       actions.aim(false);
     }
   });
-  function mouseMove(e) {
-    if (e.pointerType !== 'mouse' || !playing()) return;
-    if (actions.driving()) {
-      if (!input.touch) look(e.movementX, e.movementY, 0.59);
+  // A full turn takes about 1,900 mouse counts at 100%. Consume relative
+  // motion once, independent of the render rate and the physics timestep.
+  const mouseGain = 0.75;
+  // A click on Start or Resume gives the unlocked view its initial origin.
+  document.addEventListener('click', (e) => {
+    if (playing() && !captured() && !input.touch && e.detail) previous = { x: e.clientX, y: e.clientY };
+  });
+  const captured = () => document.pointerLockElement === pad;
+  function edgeTurn(position, size, delta, active) {
+    const width = Math.min(36, size * 0.04);
+    const strength = Math.max(0, 1 - Math.min(position, size - position) / width);
+    if (!strength) return 0;
+    if (!delta) return active;
+    const side = position < size / 2 ? -1 : 1;
+    return delta * side > 0 ? side * strength : 0;
+  }
+  document.addEventListener('mousemove', (e) => {
+    if (!playing() || contacts.size || (!captured() && e.target !== pad)) return;
+    if (e.sourceCapabilities?.firesTouchEvents || (input.touch && !e.movementX && !e.movementY)) return;
+    touchMode(false);
+    input.mouseLook = !settings.freeCursor;
+    if (captured()) return look(e.movementX, e.movementY, mouseGain);
+    if (settings.freeCursor && !actions.driving()) {
+      point(e);
+      if (e.buttons & 4) look(e.movementX, e.movementY, mouseGain);
       return;
     }
-    if (contacts.size) return;
-    touchMode(false);
-    point(e);
-    if (e.buttons & 4 || keys.has(bindings.handbrake)) look(e.movementX, e.movementY, 0.59);
-  }
-  pad.addEventListener('pointermove', mouseMove);
-  pad.addEventListener('pointerenter', (e) => {
-    if (playing() && !actions.driving() && !input.touch && e.pointerType === 'mouse') point(e);
+    // Client deltas also work in WebKit views without movementX/Y.
+    const prev = previous;
+    previous = { x: e.clientX, y: e.clientY };
+    if (!prev) return;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    look(dx, dy, mouseGain);
+    // With no lock, hold against a side to continue a turn. Stop as soon
+    // as the player pulls back, even before leaving the edge band.
+    edgeX = edgeTurn(e.clientX, innerWidth, dx, edgeX);
+    edgeY = edgeTurn(e.clientY, innerHeight, dy, edgeY);
   });
   pad.addEventListener('pointerleave', (e) => {
-    if (e.pointerType === 'mouse') mouseDown = false;
+    if (e.pointerType !== 'mouse' || captured()) return;
+    clearMotion();
+    mouseDown = false;
   });
   addEventListener('resize', () => {
-    if (!input.cursor) return;
-    point(input.cursor);
+    clearMotion();
+    if (input.cursor) point(input.cursor);
   });
   document.addEventListener('pointerlockchange', () => {
-    const locked = document.pointerLockElement === pad;
-    if (locked && (!playing() || !actions.driving())) {
-      document.exitPointerLock?.();
+    clearMotion();
+    const locked = captured();
+    if (locked && (!playing() || input.touch || settings.freeCursor)) {
+      document.exitPointerLock();
       return;
     }
-    if (!locked && wasLocked && playing() && actions.driving()) pause();
+    const lost = !locked && wasLocked;
     wasLocked = locked;
+    if (lost && playing() && !input.touch) pause();
   });
-  let wheel = 0,
-    wheelTime = 0;
-  pad.addEventListener(
+
+  function magnifyBy(ratio) {
+    if (actions.driving() || !(ratio > 0) || ratio === 1) return;
+    edgeX = edgeY = 0;
+    if (!actions.isAiming()) {
+      if (ratio < 1) return;
+      command('aim');
+    }
+    actions.magnify(actions.scopePower() * ratio);
+  }
+  // Safari supplies a cumulative scale. Applying consecutive ratios lets a
+  // pinch reverse immediately after reaching either end of the scope.
+  for (const event of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(
+      event,
+      (e) => {
+        if (!playing()) return;
+        e.preventDefault();
+        if (input.touch || contacts.size) return;
+        if (event === 'gesturestart') gestureScale = 1;
+        if (event === 'gesturechange' && gestureScale && e.scale > 0) {
+          magnifyBy(e.scale / gestureScale);
+          gestureScale = e.scale;
+        }
+        if (event === 'gestureend') gestureScale = null;
+      },
+      { passive: false },
+    );
+  }
+  document.addEventListener(
     'wheel',
     (e) => {
+      if (!playing()) return;
+      // A browser can report both a pinch and a Ctrl-wheel for one gesture.
+      // Consume the duplicate too, or the page can scale around the scope.
       e.preventDefault();
-      if (!playing() || !actions.isAiming() || !e.deltaY) return;
-      // Trackpad deltas arrive as many small events per physical gesture.
+      if (input.touch || contacts.size || gestureScale !== null) return;
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+      // Chromium and Firefox encode trackpad pinch as a Ctrl-wheel stream.
+      if (e.ctrlKey) {
+        wheel = 0;
+        magnifyBy(Math.exp((-e.deltaY * unit) / 100));
+        return;
+      }
+      if (!actions.isAiming() || !e.deltaY) return;
       if (e.timeStamp - wheelTime > 160 || wheel * e.deltaY < 0) wheel = 0;
       wheelTime = e.timeStamp;
       wheel += e.deltaMode ? Math.sign(e.deltaY) * 60 : e.deltaY;
@@ -276,7 +387,15 @@ export function createControls(actions) {
     if (playing()) e.preventDefault();
   });
   addEventListener('keydown', (e) => {
-    if ($('preferences').open || $('duoPanel').open || e.metaKey || e.altKey || e.repeat) return;
+    if ($('preferences').open || $('duoPanel').open || e.metaKey || e.altKey) return;
+    if (e.repeat) {
+      if (
+        playing() &&
+        (aliases[e.code] || Object.values(bindings).includes(e.code) || e.code === alternateShift())
+      )
+        e.preventDefault();
+      return;
+    }
     if (e.code === bindings.map && document.body.classList.contains('atlas')) {
       e.preventDefault();
       resume();
@@ -288,13 +407,25 @@ export function createControls(actions) {
       return;
     }
     if (!playing()) return;
-    const key = aliases[e.code] || Object.keys(bindings).find((k) => bindings[k] === e.code);
+    const key =
+      aliases[e.code] ||
+      Object.keys(bindings).find((k) => bindings[k] === e.code) ||
+      (e.code === alternateShift() ? 'sprint' : null);
     if (!key) return;
     e.preventDefault();
+    if (key === 'moveUp' && !actions.driving() && !keys.has(bindings.moveUp) && !keys.has('ArrowUp')) {
+      doubleRun = lastKey === e.code && e.timeStamp - lastForward < 290;
+      lastKey = e.code;
+      lastForward = doubleRun ? -Infinity : e.timeStamp;
+    }
     keys.add(e.code);
-    command(key);
+    if (!input.touch && !settings.freeCursor) input.mouseLook = true;
+    command(key === 'handbrake' && !actions.driving() ? 'aim' : key);
   });
-  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    if (!keys.has(bindings.moveUp) && !keys.has('ArrowUp')) doubleRun = false;
+  });
 
   function moveStick(x, y) {
     const dx = x - joy.ox,
@@ -302,6 +433,8 @@ export function createControls(actions) {
     const length = Math.hypot(dx, dy),
       radius = joy.radius;
     const fraction = dead(Math.min(length / radius, 1), 0.09);
+    // A little slack keeps a running thumb from alternating between speeds.
+    joy.running = fraction >= (joy.running ? 0.67 : 0.82);
     joy.x = (dx / (length || 1)) * fraction;
     joy.y = (-dy / (length || 1)) * fraction;
     knob.style.transform = 'translate(' + joy.x * 39 + 'px,' + -joy.y * 39 + 'px)';
@@ -454,15 +587,6 @@ export function createControls(actions) {
     p.target.classList.remove('active');
   }
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventListener(event, lift);
-  for (const event of ['gesturestart', 'gesturechange', 'gestureend']) {
-    document.addEventListener(
-      event,
-      (e) => {
-        if (playing()) e.preventDefault();
-      },
-      { passive: false },
-    );
-  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pause();
   });
@@ -490,11 +614,14 @@ export function createControls(actions) {
     'recover',
   ];
   function update(dt) {
-    if (!playing() || $('duoPanel').open) return;
+    if (!playing()) return;
     const driving = actions.driving();
     if (wasDriving !== driving) {
       reset();
       wasDriving = driving;
+    }
+    if ((edgeX || edgeY) && !captured() && input.mouseLook) {
+      look(edgeX * 950, edgeY * 420, mouseGain * Math.sqrt(actions.visiblePower()) * dt);
     }
     const pressed = (key, alt) => keys.has(bindings[key]) || keys.has(alt);
     const dx = +pressed('moveRight', 'ArrowRight') - pressed('moveLeft', 'ArrowLeft');
@@ -514,13 +641,17 @@ export function createControls(actions) {
     let fire = mouseDown,
       brake = false,
       gas = false,
-      handbrake = keys.has(bindings.handbrake);
-    let sprint = keys.has(bindings.sprint) || Math.hypot(x, y) > 0.87;
+      handbrake = driving && keys.has(bindings.handbrake);
+    let sprint =
+      keys.has(bindings.sprint) ||
+      ((keys.has('ShiftLeft') || keys.has('ShiftRight')) && keys.has(alternateShift())) ||
+      doubleRun ||
+      !!joy?.running;
     for (const p of contacts.values()) {
       if (scoped && !pinch && canSteer(p)) {
         const settled = Math.abs(p.pendingX) + Math.abs(p.pendingY) < 0.08;
         drag(p, settled ? 1 : -Math.expm1(-dt * 54));
-        steerScope(p, actions.scopePower(), innerWidth, innerHeight, dt);
+        steerScope(p, actions.visiblePower(), innerWidth, innerHeight, dt);
         sweep = p.pan;
         tilt = p.tilt * (settings.invert ? -1 : 1);
       }
@@ -542,7 +673,10 @@ export function createControls(actions) {
     if (gp?.mapping === 'standard') {
       let buttons = 0;
       for (let i = 0; i < gamepadActions.length; i++) if (gp.buttons[i]?.pressed) buttons |= 1 << i;
-      if (input.cursor && (buttons || gp.axes.some((axis) => Math.abs(axis) > 0.15))) center();
+      if (buttons || gp.axes.some((axis) => Math.abs(axis) > 0.15)) {
+        input.mouseLook = false;
+        center();
+      }
       const down = buttons & ~previousButtons;
       previousButtons = buttons;
       if (down & (1 << 9)) return pause();
@@ -572,16 +706,31 @@ export function createControls(actions) {
         look(rx, ry, 590 * dt * fine);
       }
     }
-    if (dx) x = dx;
     if (dy) y = dy;
-    if (driving) {
-      x = Math.sign(x) * Math.pow(Math.abs(x), 1.25 / settings.steering);
+    if (driving && dx) {
+      // Short taps make small corrections. A sustained press reaches full
+      // steering in 0.16 s. Release hands control straight back to the rack.
+      if (dx * keySteer <= 0) keySteer = 0.32 * dx;
+      keySteer = clamp(keySteer + dx * dt * 4.25 * settings.steering);
+      x = keySteer;
+    } else {
+      keySteer = 0;
+      if (driving) x = Math.sign(x) * Math.pow(Math.abs(x), 1.25 / settings.steering);
+      else if (dx) x = dx;
     }
     input.x = clamp(x);
     input.y = clamp(y);
     input.handbrake = handbrake;
-    input.sprint = sprint;
+    input.sprint = !driving && sprint;
     input.fire = !!fire && !driving;
   }
-  return { input, settings, reset, update };
+  function desktopHint() {
+    const aim = bindings.handbrake.replace(/^(Key|Digit)/, '');
+    if (actions.driving()) return 'Arrows to drive · ' + aim + ' to handbrake · Mouse to look';
+    const sprint = bindings.sprint.replace(/^(Key|Digit)/, '').replace(/^Shift(Left|Right)$/, 'Shift');
+    if (settings.freeCursor) return sprint + ' to run · Point to aim · Middle drag to look · Click to fire';
+    const movement = bindings.moveUp === 'KeyW' ? 'WASD or arrows' : 'Arrows';
+    return movement + ' to move · ' + sprint + ' to run · Mouse to look · ' + aim + ' to aim · Click to fire';
+  }
+  return { input, settings, reset, update, lock, desktopHint };
 }

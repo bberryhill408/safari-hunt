@@ -77,6 +77,7 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
         correction: null,
         velocity: 0,
         follow: false,
+        truckYaw: car.yaw,
       });
     },
     get lens() {
@@ -85,6 +86,12 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
     get zoom() {
       const name = cam.lens;
       return name ? cam.powers[name] : 1;
+    },
+    // The requested stop may be many frames ahead of the glass. Use the
+    // projection actually on screen for visibility, detail and sensitivity.
+    get visibleZoom() {
+      const aspect = input.touch && cam.lens === 'rifle' ? Math.min(1, camera.aspect) : 1;
+      return Math.max(1, baseTangent / (tangent(camera.fov) * aspect));
     },
     get zoomFraction() {
       const stops = lenses[cam.lens];
@@ -110,16 +117,18 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
       if (next !== undefined) cam.setZoom(next);
     },
     look(dx, dy) {
-      const k = 0.0044 / cam.zoom;
+      // When zooming out, wait for the visible field to widen before
+      // restoring full mouse speed. Otherwise a tiny correction can skip
+      // several screens while the optics are still at high power.
+      const zoom = input.mouseLook ? cam.visibleZoom : cam.zoom;
+      const k = 0.0044 / zoom;
       cam.rotate(-dx * k, dy * k * (cam.lens ? 1 : 0.84));
     },
     // A small drag follows the apparent size in the lens. Sustained turns
     // are already in radians and remain possible even at full magnification.
     dragScope(dx, dy, shortEdge) {
-      // Immediately after pinching out, the view is still widening.
-      // A drag must never jump by more than its visible pixel travel.
-      const visible = tangent(camera.fov) * Math.min(1, camera.aspect);
-      const k = (2 * Math.min(visible, baseTangent / cam.zoom)) / shortEdge;
+      // Use the visible field for small corrections in both directions.
+      const k = (2 * baseTangent) / (cam.visibleZoom * shortEdge);
       cam.rotate(-dx * k, dy * k);
     },
     rotate(yaw, pitch) {
@@ -131,13 +140,14 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
       cam.velocity = 0;
     },
     recenter() {
+      cam.truckYaw = car.yaw;
       cam.reverse = car.v < -1.2;
       cam.yaw = game.driving ? car.yaw + (cam.reverse ? Math.PI : 0) : man.yaw;
       cam.pitch = game.driving ? 0.22 : 0.1;
       cam.idle = 9;
       cam.velocity = 0;
     },
-    move(dt, menu, clock) {
+    move(dt, menu, clock, ticks = 1) {
       const portrait = camera.aspect < 1,
         driving = game.driving,
         desktop = !menu && !driving && !!input.cursor;
@@ -180,6 +190,10 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
         cam.follow = driving;
         cam.height = damp(cam.height, h, driving ? 10 : 26, dt);
         if (driving) {
+          // Carry a manual look angle through the bend. Otherwise even a
+          // small mouse nudge can leave the camera facing the old road.
+          if (input.mouseLook && cam.idle <= 1.35) cam.yaw += angleDelta(car.yaw, cam.truckYaw);
+          cam.truckYaw = car.yaw;
           if (car.v < -1.8) cam.reverse = true;
           else if (car.v > 0.4) cam.reverse = false;
           if (cam.idle > 1.35 && (speed > 0.35 || cam.idle > 4)) {
@@ -204,6 +218,8 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
           // same angular field inside that circle after rotating the phone.
           const aspect = input.touch && cam.lens === 'rifle' ? Math.min(1, camera.aspect) : 1;
           fov = lensFov(cam.zoom * aspect);
+        } else {
+          fov += (man.effort || 0) * 5 * motion;
         }
         // Move along the existing ray so an animal under the dot stays there.
         const throughLens = gun.optics || (gun.aim && gun.kind === 'rifle');
@@ -247,11 +263,26 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
         camera.position.copy(eye);
         camera.lookAt(at.copy(eye).add(fwd));
       }
-      // Blend in log space to avoid a late rush of magnification at high power.
+      // Blend focal length, not degrees. Bound the change in apparent size
+      // per tick even when an entire trackpad gesture arrives in one event.
+      // Ease into the selected stop, and allow an immediate reversal.
       if (menu) cam.fov = fov;
       else if (game.driving) cam.fov = damp(cam.fov, fov, 7, dt);
-      else cam.fov = Math.exp(damp(Math.log(cam.fov), Math.log(fov), 22, dt));
-      if (Math.abs(cam.fov - fov) < 0.01) cam.fov = fov;
+      else if (cam.lens) {
+        const from = tangent(cam.fov);
+        const remaining = Math.log(tangent(fov) / from);
+        // A dropped frame can batch up to eight physics ticks. Advance
+        // the lens by at most two ticks across that entire batch.
+        const lensTime = dt * Math.min(1, 2 / ticks);
+        const change = Math.tanh(remaining * 3.1) * 8.6 * lensTime;
+        cam.fov =
+          Math.abs(remaining) < 0.00036 || Math.abs(change) >= Math.abs(remaining)
+            ? fov
+            : (360 / Math.PI) * Math.atan(from * Math.exp(change));
+      } else {
+        cam.fov = Math.exp(damp(Math.log(cam.fov), Math.log(fov), 22, dt));
+        if (Math.abs(cam.fov - fov) < 0.01) cam.fov = fov;
+      }
       if (camera.fov !== cam.fov || (camera.view?.enabled && !desktop)) project(base, desktop);
     },
   };

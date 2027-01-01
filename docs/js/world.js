@@ -10,6 +10,7 @@ import {
   waterMaterial,
   contactMaterial,
   viewer,
+  groundFocus,
   tex,
   rockMaterial,
   barkMaterial,
@@ -252,19 +253,20 @@ function addTerrain(scene, grid) {
 
 // Culling and geometry swaps are independent of the shadow camera. Keep
 // nearby objects casting even while the main camera faces away from them.
-function updateBatches(p, far, quality) {
+function updateBatches(p, far, quality, focus) {
   const lod = quality === 'low' ? 22 : quality === 'medium' ? 34 : quality === 'ultra' ? 70 : 48;
   const horizon = quality === 'low' ? 0.8 : quality === 'medium' ? 0.9 : 1;
   for (const b of batches) {
     const d = Math.hypot(b.center.x - p.x, b.center.z - p.z);
     const nearest = d - b.radius;
-    b.m.visible = nearest < (b.terrain ? far + 20 : Math.min(far, b.view * horizon));
+    const local = !!focus && Math.hypot(b.center.x - focus.x, b.center.z - focus.z) - b.radius < 23;
+    b.m.visible = local || nearest < (b.terrain ? far + 20 : Math.min(far, b.view * horizon));
     b.m.userData.skipReflection = nearest > 55;
     if (b.terrain || !b.m.visible) continue;
-    b.m.castShadow = b.cast && nearest < 55;
+    b.m.castShadow = b.cast && (nearest < 55 || local);
     if (b.far) {
       // Large batches can straddle the player even with a distant centre.
-      const near = d < lod + Math.min(10, b.radius * 0.26) + (b.m.geometry === b.near ? 6 : 0);
+      const near = local || d < lod + Math.min(10, b.radius * 0.26) + (b.m.geometry === b.near ? 6 : 0);
       b.m.geometry = near ? b.near : b.far;
       b.m.receiveShadow = near && quality !== 'low';
     }
@@ -322,11 +324,12 @@ export function buildWorld(scene) {
   const grass = buildGrass(scene);
   return {
     sky,
-    update(p, quality = 'high') {
+    update(p, quality = 'high', focus = null) {
+      groundFocus.value.copy(focus || p);
       viewer.value.copy(p);
       sky.position.set(p.x, 0, p.z);
-      grass(p, quality);
-      updateBatches(p, scene.fog?.far || 410, quality);
+      grass(p, quality, focus);
+      updateBatches(p, scene.fog?.far || 410, quality, focus);
     },
   };
 }
@@ -715,11 +718,14 @@ function buildGrass(scene) {
   const atlas = grassAtlas(tex.grass),
     detail = closeCover(scene),
     near = grassRing(scene, atlas, 76, 0.96, 34, false),
-    far = grassRing(scene, atlas, 64, 3.6, 108, true);
-  return (q, quality) => {
-    detail(q, quality);
+    far = grassRing(scene, atlas, 64, 3.6, 108, true),
+    scoped = grassRing(scene, atlas, 64, 3.6, 108, true);
+  return (q, quality, focus) => {
+    detail(focus || q, quality);
     near(q, quality);
-    far(q, quality);
+    // Keep the travel grid intact when raising and lowering the scope.
+    far(focus ? null : q, quality);
+    scoped(focus, quality, q);
   };
 }
 
@@ -732,7 +738,14 @@ function grassRing(scene, atlas, S, STEP, R, far) {
   const layer = groundLayer(
     scene,
     cards(2, span, 1, (i) => [i / 4, 0, 0.25, 1], '#ffffff', 0.66, far ? 0.36 : 0.45),
-    foliage(atlas, { sway: far ? 0.004 : 0.044, fade: R, glow: 0.12, grass: true, far }),
+    foliage(atlas, {
+      sway: far ? 0.004 : 0.044,
+      fade: R,
+      glow: 0.12,
+      grass: true,
+      far,
+      anchor: far ? groundFocus : viewer,
+    }),
     S,
     STEP,
     far ? 4 : 2,
@@ -781,9 +794,11 @@ function grassRing(scene, atlas, S, STEP, R, far) {
     },
   );
   layer.mesh.receiveShadow = !far;
-  return (q, quality) => {
+  return (q, quality, eye) => {
+    layer.mesh.visible = !!q;
+    if (!q) return;
     layer.mesh.geometry.setDrawRange(0, far && quality === 'low' ? 6 : 12);
-    layer.update(q);
+    layer.update(q, eye);
   };
 }
 
@@ -793,7 +808,7 @@ function closeCover(scene) {
   const blades = groundLayer(
     scene,
     bladeGeometry(),
-    foliage(null, { sway: 0.17, fade: 10, glow: 0.12, thin: 0.21 }),
+    foliage(null, { sway: 0.17, fade: 10, glow: 0.12, thin: 0.21, anchor: groundFocus }),
     38,
     0.58,
     1.1,

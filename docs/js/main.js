@@ -32,6 +32,7 @@ const store = {
   },
 };
 import { createControls } from './controls.js';
+import { opticFocus } from './optics.js';
 import { createCamera } from './camera.js';
 import { createSight } from './sight.js';
 import { createVehicle } from './vehicle.js';
@@ -286,6 +287,7 @@ const controls = createControls({
   dragScope: (x, y) => cam.dragScope(x, y, Math.min(innerWidth, innerHeight)),
   turnScope: (yaw, pitch) => cam.rotate(yaw, pitch),
   scopePower: () => cam.zoom,
+  visiblePower: () => cam.visibleZoom,
   magnify(power) {
     cam.setZoom(power);
     updatePower();
@@ -355,11 +357,14 @@ const sight = createSight(camera, animals, raid),
   ray = sight.ray;
 // Keep the small hit tolerance from covering a large part of the view at 35×.
 const aimAt = (cursor = input.cursor) =>
-  sight.aimAt(0.11 * Math.min(1, 8 / cam.zoom), cursor, game.sightRange);
+  sight.aimAt(0.11 * Math.min(1, 8 / cam.visibleZoom), cursor, game.sightRange);
 const motion = interpolator(
   [
     truck.root,
     hunter.root,
+    hunter.body,
+    hunter.arms,
+    ...hunter.bones,
     camera,
     raid.truck.root,
     ...raid.gang.map((g) => g.root),
@@ -368,10 +373,12 @@ const motion = interpolator(
   animals.all,
 );
 const rifleScope = () => cam.lens === 'rifle';
+const useDisplayedSight = () => rifleScope() || (input.mouseLook && !game.driving);
+const activeSight = () => !game.driving && (cam.lens || game.explorer || input.cursor || input.mouseLook);
 const shown = { shot: null, point: null, origin: new V(), direction: new V(), time: 0 };
-const simulation = fixedClock((dt) => {
+const simulation = fixedClock((dt, ticks) => {
   motion.before(rifleScope());
-  step(dt);
+  step(dt, ticks);
 });
 const journal = document.createElement('section');
 $('list').before(journal);
@@ -406,7 +413,9 @@ function reset(saved = null) {
     duck: 0,
     shotT: 0,
     phase: 0,
-    foot: 0,
+    running: false,
+    effort: 0,
+    landing: null,
   });
   raid.reset();
   raid.count = saved?.raidCount ?? 0;
@@ -474,6 +483,7 @@ function start(continuing = false, explorer = false, racing = false) {
   game.explorer = saved ? !!saved.explorer : !!explorer;
   document.body.classList.toggle('explorer', game.explorer);
   mode = 'play';
+  controls.lock();
   game.over = false;
   mapT = 0;
   hud();
@@ -482,17 +492,11 @@ function start(continuing = false, explorer = false, racing = false) {
     cam.recenter();
     cam.dist = cam.now = 8.35;
   }
-  say(
-    racing
-      ? 'Ridge Run  ·  Pass between the gold flags'
-      : saved
-        ? 'Expedition resumed'
-        : game.explorer
-          ? 'No threats · Photograph all 17 species'
-          : input.touch
-            ? 'Left thumb to move · Drag Fire to aim, release to shoot'
-            : 'Point to aim · Hold Space and move the mouse to look around',
-  );
+  if (racing) say('Ridge Run  ·  Pass between the gold flags');
+  else if (!input.touch && !game.explorer) say(controls.desktopHint(), '', 5000);
+  else if (saved) say('Expedition resumed');
+  else if (game.explorer) say('No threats · Photograph all 17 species');
+  else say('Push the stick to the rim to run · Drag Fire to aim');
   step(TICK);
   motion.before();
   save();
@@ -578,6 +582,7 @@ function pause() {
   document.exitPointerLock?.();
   suspend(true);
   save();
+  $('shareRoom').hidden = !game.online || game.guest;
   $('quit').textContent = game.online ? 'Leave safari' : game.trial ? 'Exit run' : 'Save & exit';
   journal.textContent = game.trial
     ? trial.status + ' · Personal best ' + trial.record
@@ -619,6 +624,7 @@ function resume() {
   atlas.close();
   mode = 'play';
   controls.reset();
+  controls.lock();
   unlock();
   last = 0;
   simulation.reset();
@@ -674,6 +680,9 @@ function setDriving(on, quiet = false) {
     mapT = 0;
   }
   game.driving = on;
+  man.running = false;
+  man.effort = 0;
+  document.body.classList.remove('sprinting');
   aim(false);
   optics(false);
   gun.fire = false;
@@ -686,9 +695,13 @@ function setDriving(on, quiet = false) {
     hunter.root.rotation.set(0, 0, 0);
     cam.idle = 9;
     cam.reverse = false;
+    if (input.mouseLook) cam.recenter();
   } else if (hunter.root.parent !== scene) scene.add(hunter.root);
   man.y = null;
-  if (!quiet) sfx.door();
+  if (!quiet) {
+    sfx.door();
+    if (on && input.mouseLook) say(controls.desktopHint());
+  }
   $('drive').textContent = on ? 'Get out' : 'Drive';
 }
 const nearCar = () => Math.hypot(man.p.x - car.p.x, man.p.z - car.p.z) < 4.9;
@@ -741,12 +754,12 @@ function capturePhoto() {
 
 let sayT,
   scopeHinted = false;
-function say(t, cls = '') {
+function say(t, cls = '', duration = 2800) {
   const m = $('msg');
   m.textContent = t;
   m.className = `on ${cls}`;
   clearTimeout(sayT);
-  sayT = setTimeout(() => (m.className = cls), 2800);
+  sayT = setTimeout(() => (m.className = cls), duration);
 }
 function hud() {
   $('score').textContent = score;
@@ -760,11 +773,12 @@ function hud() {
         ? 'Reloading'
         : `${gun.spec.name} ${gun.ammo} / ${gun.spec.mag}`;
 }
-function updatePower() {
-  const power = cam.lens ? Math.round(cam.zoom * 10) / 10 + '×' : '';
+function updatePower(magnification = cam.zoom) {
+  const power = cam.lens ? Math.round(magnification * 10) / 10 + '×' : '';
   if ($('power').textContent === power) return;
   $('power').textContent = power;
-  if (cam.lens === 'rifle') $('reading').style.setProperty('--power', cam.zoomFraction * 100 + '%');
+  if (cam.lens === 'rifle')
+    $('reading').style.setProperty('--power', (Math.log(magnification) / Math.log(35)) * 100 + '%');
 }
 function updateLens() {
   shown.shot = null;
@@ -779,8 +793,13 @@ function aim(on) {
   updateLens();
   $('aim').classList.toggle('on', gun.aim);
   document.body.classList.toggle('aiming', gun.aim);
-  if (input.touch && cam.lens === 'rifle' && !scopeHinted) {
-    say('Pinch to zoom · Drag and hold to track · Pull farther to turn', 'scopeHint');
+  if (cam.lens === 'rifle' && !scopeHinted && (input.touch || input.mouseLook)) {
+    say(
+      input.touch
+        ? 'Pinch to zoom · Drag and hold to track · Pull farther to turn'
+        : 'Spread to zoom in · Pinch to zoom out · Or scroll the wheel',
+      'scopeHint',
+    );
     scopeHinted = true;
   }
 }
@@ -839,7 +858,7 @@ function shoot() {
   const point = input.press ?? input.cursor;
   const samePoint = point?.x === shown.point?.x && point?.y === shown.point?.y;
   const presented =
-    rifleScope() &&
+    useDisplayedSight() &&
     samePoint &&
     input.tap &&
     shown.shot &&
@@ -1044,7 +1063,7 @@ function updateHud() {
   $('hp').style.transform = 'scaleX(' + man.hp / 100 + ')';
   $('hpbar').classList.toggle('low', man.hp < 35);
 }
-function updateSight(h = !game.driving && (cam.lens || game.explorer || input.cursor) ? aimAt().hit : null) {
+function updateSight(h = activeSight() ? aimAt().hit : null) {
   $('cross').classList.toggle('hot', !!h);
   let label = h ? (h.a?.spec.name || 'Poacher') + '  ·  ' + Math.round(h.t) + ' m' : '';
   if (game.crouch && !game.driving && !h && !cam.lens) {
@@ -1068,6 +1087,7 @@ function updatePlay(dt) {
     distanceThisTick = Math.min(0.6, Math.hypot(car.p.x - x, car.p.z - z));
   } else {
     walk(dt, input.x, input.y);
+    document.body.classList.toggle('sprinting', man.running);
     distanceThisTick = 0;
   }
   if (game.trial && trial.update(dt, car)) {
@@ -1105,7 +1125,7 @@ function updatePlay(dt) {
     else startRaid();
   }
   if ((man.calm -= dt) < 0 && man.hp < 100) man.hp = Math.min(100, man.hp + 6 * dt);
-  game.zoom = cam.lens ? cam.zoom : 0;
+  game.zoom = cam.lens ? cam.visibleZoom : 0;
   game.sightRange = cam.lens === 'rifle' ? Math.max(260, scene.fog.far) : 260;
   if (game.zoom) {
     const yaw = input.cursor ? (cam.aimYaw ?? cam.yaw) : cam.yaw;
@@ -1118,7 +1138,7 @@ function updatePlay(dt) {
     save();
   }
 }
-function step(dt) {
+function step(dt, ticks = 1) {
   if (mode === 'pause') return;
   clock += dt;
   warned -= dt;
@@ -1137,7 +1157,7 @@ function step(dt) {
   if (!game.guest) animals.update(dt, game);
   if (game.online) duo.tick(dt);
   if (mode === 'play' && !game.trial) tracks.update(dt, clock, game.focus, sky.rain);
-  cam.move(dt, mode === 'menu', clock);
+  cam.move(dt, mode === 'menu', clock, ticks);
   if (manual && input.touch && cam.lens === 'rifle') {
     const label = heading();
     if ($('scopeHeading').textContent !== label) $('scopeHeading').textContent = label;
@@ -1150,6 +1170,10 @@ function step(dt) {
     cam.aimPitch = -Math.asin(direction.y);
   }
   poseHunter(dt, mode, clock);
+  if (mode === 'play' && !game.driving && man.landing != null) {
+    sfx.step(man.p.y < WATER - 0.45, input.crouch);
+    if (man.running && man.p.y > WATER) effects.footfall(man.landing);
+  }
   hunter.root.visible =
     mode !== 'menu' &&
     !(input.cursor && cam.lens) &&
@@ -1164,12 +1188,12 @@ function step(dt) {
     }
     input.tap = false;
     input.press = null;
-    if ((manual || !rifleScope()) && (cam.lens || game.explorer || input.cursor)) updateSight();
+    if ((manual || !useDisplayedSight()) && activeSight()) updateSight();
     if ((mapT -= dt) <= 0) {
       mapT = 0.1;
       drawMap();
       updateHud();
-      if (!cam.lens && !game.explorer && !input.cursor) updateSight();
+      if (!activeSight()) updateSight();
       soundscape(0.1, game.driving, car, sky, riverDist(game.focus.x, game.focus.z));
     }
   }
@@ -1187,19 +1211,33 @@ function step(dt) {
   sky.update(mode === 'menu' ? 0 : dt, game.focus, quality);
   time.value = clock;
 }
+const focusOptic = opticFocus();
 function draw() {
-  world.update(game.focus, quality);
+  const magnification = mode === 'play' && cam.lens ? cam.visibleZoom : 1;
+  if (rifleScope()) updatePower(Math.min(35, magnification));
+  const focus = focusOptic(camera, animals.all, magnification, input.cursor);
+  world.update(game.focus, quality, focus);
   contact();
-  const S = 84 / sun.shadow.mapSize.x;
+  const subject = focus || game.focus;
+  const extent = focus ? 18 : 42;
+  const shadow = sun.shadow.camera;
+  if (shadow.right !== extent) {
+    shadow.right = shadow.top = extent;
+    shadow.left = shadow.bottom = -extent;
+    shadow.updateProjectionMatrix();
+    sun.shadow.normalBias = focus ? 0.013 : 0.037;
+    sun.shadow.bias = focus ? -0.000105 : -0.00032;
+  }
+  const S = (2 * extent) / sun.shadow.mapSize.x;
   sun.target.position.set(
-    Math.round(game.focus.x / S) * S,
-    Math.round(game.focus.y),
-    Math.round(game.focus.z / S) * S,
+    Math.round(subject.x / S) * S,
+    Math.round(subject.y / S) * S,
+    Math.round(subject.z / S) * S,
   );
   sun.position.copy(sun.target.position).addScaledVector(SUN, 95);
   renderer.info.reset();
   reflectRiver(renderer, scene, camera, quality);
-  filmLight.draw();
+  filmLight.draw(focus);
   capturePhoto();
 }
 let desired = null,
@@ -1287,7 +1325,7 @@ function frame(now) {
   present(alpha);
   metrics(raw, work);
 }
-function drawScope() {
+function drawSight() {
   shown.point = input.cursor;
   shown.shot = aimAt();
   shown.origin.copy(ray.o);
@@ -1301,7 +1339,7 @@ function drawScope() {
   draw();
 }
 function present(alpha) {
-  if (rifleScope()) motion.render(alpha, drawScope);
+  if (mode === 'play' && useDisplayedSight()) motion.render(alpha, drawSight);
   else if (cam.lens) draw();
   else motion.render(alpha, draw);
 }

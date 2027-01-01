@@ -7,6 +7,7 @@ export const wetness = { value: 0 };
 export const time = { value: 0 },
   reach = { value: 1 },
   peek = { value: 3 },
+  groundFocus = { value: new THREE.Vector3() },
   viewer = { value: new THREE.Vector3() };
 export const SUN = new THREE.Vector3(-0.118, 0.22, 1.05).normalize();
 
@@ -120,6 +121,17 @@ const FUR = `vec2 q=vAux.xy; vec4 n=texture2D(uNoise,vec2(q.x*1.1,q.y*5.5)), n2=
 const FURTEX = `col*=mix(1.,.66+.34*n.r+.38*n3.r,M)*(.82+.36*n2.r); H=(n.r*.6+n3.r*.5)*.012*M;`;
 const COATS = {
   fur: [FUR + FURTEX, 0.82, 0.5],
+  ostrich: [
+    FUR +
+      FURTEX +
+      `
+    float leg=1.-smoothstep(.88,1.12,vObj.y);
+    float scaleLines=sin(q.x*405.+n.r*3.)*(1.-smoothstep(.003,.012,fwidth(q.x)));
+    col*=1.+M*((n.g-.5)*.7+(n2.a-.5)*.32+leg*.105*scaleLines);
+    H+=M*leg*.0014*scaleLines;`,
+    0.83,
+    0.19,
+  ],
   zebra: [
     FUR +
       `float s=q.x*50.+(n2.r-.5)*7.+sin(q.y*5.)*.9; float k=aa(.02,sin(s)+(n2.a-.5)*.5); col=mix(col,mix(vec3(.80,.76,.68),vec3(.035,.03,.028),k),M);` +
@@ -273,7 +285,7 @@ export function groundMaterial() {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-      { vec2 p=vObj.xz; float dist=length(vViewPosition), m=mix(.32,.8,smoothstep(8.,55.,dist)); gK=1./(1.+dist*.05);
+      { vec2 p=vObj.xz; float dist=length(vViewPosition)*mix(1.,.09,vOptic), m=mix(.32,.8,smoothstep(8.,55.,dist)); gK=1./(1.+dist*.05);
         vec4 a=texture2D(uNoise,p*.021), b=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p*.11);
         vec3 soil=tile2(tSoil,p,m), turf=tile2(tTurf,p,m), lit=tile2(tLit,p,m), mud=texture2D(tMud,p*.3).rgb;
         float g=smoothstep(.3,.62,clamp(vAux.x+(a.r-.5)*1.5+(b.r-.5)*.9+(dot(turf,vec3(.33))-.12),0.,1.));
@@ -326,7 +338,16 @@ export function groundMaterial() {
 /** Alpha-cut foliage that sways in the wind. `fade` hides instances far from the player. */
 export function foliage(
   tex,
-  { sway = 0.05, fade = 0, glow = 0.3, thin = 1, grass = false, far = false, canopy = false } = {},
+  {
+    sway = 0.05,
+    fade = 0,
+    glow = 0.3,
+    thin = 1,
+    grass = false,
+    far = false,
+    canopy = false,
+    anchor = viewer,
+  } = {},
 ) {
   const m = new THREE.MeshLambertMaterial({
     map: tex,
@@ -350,7 +371,7 @@ export function foliage(
     }
     s.uniforms.sky = weatherLight;
     s.uniforms.uT = time;
-    s.uniforms.uP = viewer;
+    s.uniforms.uP = anchor;
     s.uniforms.uSun = { value: SUN };
     s.uniforms.uR = reach;
     s.uniforms.uC = peek;
@@ -370,7 +391,17 @@ export function foliage(
              transformed*=1.-smoothstep(${(fade * 0.72).toFixed(1)},${fade.toFixed(1)},range);`
           : ''
       }
-      ${far ? 'transformed*=smoothstep(15.,29.,range);' : ''}
+      ${grass ? 'float optic=smoothstep(2.,14.,projectionMatrix[1][1]);' : ''}
+      ${
+        far
+          ? `// Avoid flat, full-width strips behind the animal in a narrow lens.
+        transformed*=smoothstep(mix(15.,5.,optic),mix(29.,24.,optic),range);
+        transformed.xz*=1.-optic*(.35+.24*fract(dot(o.xz,vec2(.74,.23))));
+        transformed.y*=1.-optic*(.23+.34*fract(dot(o.xz,vec2(.551,.379))));`
+          : grass
+            ? 'transformed.y*=1.-optic*.38;'
+            : ''
+      }
       float gust=sin(uT*1.34-o.x*.37-o.z*.2)*.52+.6;
       vec2 wind=vec2(.84,.36)*gust+.28*vec2(sin(uT*2.6+o.z+position.y),cos(uT*2.1+o.x+position.x));
       transformed.xz+=vec2(dot(wind,instanceMatrix[0].xz),dot(wind,instanceMatrix[2].xz))
@@ -399,7 +430,7 @@ export function foliage(
       )
       .replace(
         '#include <map_fragment>',
-        `#include <map_fragment>\nif(fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))>smoothstep(uC*${(0.62 * thin).toFixed(2)},uC*${(1.02 * thin).toFixed(2)},vEye)) discard;`,
+        `${far ? 'diffuseColor*=texture2D(map,vMapUv,1.25*vOptic);' : '#include <map_fragment>'}\nif(fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))>smoothstep(uC*${(0.62 * thin).toFixed(2)},uC*${(1.02 * thin).toFixed(2)},vEye)) discard;`,
       )
       .replace(
         '#include <normal_fragment_begin>',
