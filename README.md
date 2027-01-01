@@ -75,7 +75,7 @@ The map pauses play. Drag to pan, tap to place a waypoint, and use Locate to fin
 Use Node 24 for the simulation tests. The browser tests also need Playwright and a running local server. The following commands keep the test dependencies outside the game.
 
 ```sh
-for file in docs/js/*.js tests/*.cjs; do node --check "$file" || exit 1; done
+for file in docs/js/*.js tests/*.cjs tools/*.mjs; do node --check "$file" || exit 1; done
 for suite in tests/*.mjs; do node "$suite" || exit 1; done
 
 tools_dir=$(mktemp -d)
@@ -99,5 +99,6 @@ The two-client test starts its own server and checks the invitation, movement, s
 
 - `simulation.js` runs physics at 60 Hz with bounded catch-up and interpolated render transforms. `chassis.js` handles tyre contact, grip, braking, steering and suspension. `vehicle.js` handles the truck's visual effects. Body lean is limited to keep the truck recoverable.
 - `terrain.js` supplies shared road paths, elevations and surface types for driving, wildlife, the map and the timed route. `world.js`, `materials.js`, `landmarks.js` and `atmosphere.js` build and light the reserve.
+- `optics.js` picks up to four high-detail animals in the local camera view. `portrait-worker.js` builds a shared curved mesh for each packed species. The normal close mesh remains available while it loads. `wildlife-rig.js` adds secondary joints and `coat.js` shades fur and skin. After replacing a packed animal, run `node tools/bake-occlusion.mjs` and commit the regenerated `docs/assets/occlusion.bin`.
 - `controls.js` collects input. `preferences.js` validates local settings. `camera.js` controls tracking, and `sight.js` checks cover from the current camera.
 - `main.js` connects the modes and frame loop. `expedition.js` manages checkpoints, `trial.js` manages gates and splits, and `atlas.js` and `minimap.js` handle navigation.

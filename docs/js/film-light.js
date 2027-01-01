@@ -40,7 +40,7 @@ uniform vec2 pixel;
 uniform vec3 disk;
 uniform vec4 sky;
 uniform mat4 inverseView, inverseLens;
-uniform float clock;
+uniform float clock, subjectDepth;
 vec3 positionAt(vec2 uv){
   vec4 p=inverseLens*vec4(uv*2.-1.,textureLod(depth,uv,0.).x*2.-1.,1.);
   return p.xyz/p.w;
@@ -53,7 +53,8 @@ vec3 edge(vec3 p, vec2 dp) {
 }
 float contact(vec3 p,float random){
   vec3 normal=normalize(cross(edge(p,vec2(pixel.x,0.)),edge(p,vec2(0.,pixel.y))));
-  float radius=clamp(.11-p.z*.018,.12,.6);
+  float apparent=-p.z*min(1.,inverseLens[1][1]*1.732);
+  float radius=clamp(.11+apparent*.018,.12,.6);
   float extent=clamp(radius/(-2.*p.z*inverseLens[1][1]),.002,.044);
   float angle=6.283*random, weight=0.;
   vec2 sweep=vec2(cos(angle),sin(angle));
@@ -66,13 +67,32 @@ float contact(vec3 p,float random){
     weight+=occ*(1.-smoothstep(.04,1.,distance2/(radius*radius)));
     sweep=mat2(-.7374,.6755,-.6755,-.7374)*sweep;
   }
-  return min(.55,weight*.157)*(1.-smoothstep(16.,43.,-p.z));
+  return min(.55,weight*.157)*(1.-smoothstep(16.,43.,apparent));
+}
+// Telephoto background separation on the existing HDR pass. Keep the full
+// animal and the ground by its feet sharp. Reject foreground samples to
+// prevent dark fringes leaking out of a silhouette into the sky.
+vec3 backdrop(vec3 center, float radius){
+  vec3 sum=center;
+  float count=1.;
+  vec2 sweep=vec2(1.,0.);
+  for(int i=0;i<8;i++) {
+    vec2 uv=st+sweep*pixel*radius*sqrt((float(i)+1.)*.125);
+    float w=smoothstep(4.,10.,-positionAt(uv).z-subjectDepth);
+    sum+=textureLod(source,uv,0.).rgb*w;
+    count+=w;
+    sweep=mat2(-.7374,.6755,-.6755,-.7374)*sweep;
+  }
+  return sum/count;
 }
 void main(){
   vec3 p=positionAt(st);
   float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
   vec3 c=texture2D(source,st).rgb;
-  if(-p.z<44.) c*=1.-contact(p,noise);
+  float blur=subjectDepth>0. ? smoothstep(5.,max(16.,subjectDepth*.31),-p.z-subjectDepth)
+                             *(1.-smoothstep(.022,.071,inverseLens[1][1])) : 0.;
+  if(blur>.08) c=backdrop(c,blur*min(3.2,.0036/pixel.y));
+  else if(-p.z*min(1.,inverseLens[1][1]*1.732)<44.) c*=1.-contact(p,noise);
   if(-p.z<395.) {
     vec3 world=(inverseView*vec4(p,1.)).xyz;
     // World-anchored cloud shadows move independently of the camera.
@@ -82,7 +102,7 @@ void main(){
     float rayLength=length(p);
     float aerial=(1.-exp(-rayLength*.0038))*sky.x;
     vec3 air=mix(vec3(.61,.75,.85),vec3(1.1,.66,.33),sky.y);
-    c=mix(c,air,aerial*.23*(1.-smoothstep(110.,390.,rayLength)));
+    c=mix(c,air,aerial*mix(.045,.23,smoothstep(.05,.45,inverseLens[1][1]))*(1.-smoothstep(110.,390.,rayLength)));
   }
   vec2 d=pixel*5.;
   vec4 bloom=texture2D(glow,st)*.20;
@@ -118,19 +138,29 @@ function installDirectGrade() {
         return mix(film,vec3(luma),.060);
       }`,
   );
+  // The scope uses the same visibility limit as the world. Recover
+  // contrast in clear air as the field narrows, preserving rain and fog.
+  const chunks = THREE.ShaderChunk;
+  const optic = 'varying float vOptic;\n';
+  chunks.fog_pars_vertex = optic + chunks.fog_pars_vertex;
+  chunks.fog_pars_fragment = optic + chunks.fog_pars_fragment;
+  chunks.fog_vertex += '\nvOptic = smoothstep(2.2, 16., projectionMatrix[1][1]);';
   THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
     'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );',
     `float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+     float contrast = vOptic * smoothstep(120.,236.,fogFar);
+     float glass = smoothstep(.41,1.,(vFogDepth-fogNear)/(fogFar-fogNear));
+     fogFactor = mix(fogFactor, .095*fogFactor+.905*glass*glass, contrast);
      #ifdef TONE_MAPPING
        float vapour=1.-exp(-.011*max(0.,vFogDepth-2.));
-       fogFactor=mix(fogFactor,1.,vapour*.27);
+       fogFactor=mix(fogFactor,1.,vapour*mix(.27,.039,contrast));
        // Forward scattering in sunlit dust. Use the actual light direction
        // and intensity so the veil falls away at night and under rain clouds.
        #if (defined(STANDARD) || defined(LAMBERT)) && NUM_DIR_LIGHTS > 0
          float toward=clamp(dot(-normalize(vViewPosition),directionalLights[0].direction),0.,1.);
          vec3 sunlight=directionalLights[0].color;
          float dust=1.-exp(-.069*max(0.,vFogDepth-3.));
-         float forwardLight=(.018*pow(toward,12.)+.122*pow(toward,110.))*dust;
+         float forwardLight=(.018*pow(toward,12.)+.122*pow(toward,110.))*dust*(1.-.85*contrast);
          gl_FragColor.rgb+=(1.-gl_FragColor.rgb)*sunlight*forwardLight;
        #endif
      #endif`,
@@ -157,6 +187,7 @@ export function createFilmLight(renderer, scene, camera) {
     disk: { value: new THREE.Vector3() },
     sky: weatherLight,
     grain: noiseMap,
+    subjectDepth: { value: 0 },
     clock: time,
     inverseView: { value: camera.matrixWorld },
     inverseLens: { value: camera.projectionMatrixInverse },
@@ -208,13 +239,20 @@ export function createFilmLight(renderer, scene, camera) {
     params.glow.value = haze.texture;
     params.pixel.value.set(1 / w, 1 / h);
   }
-  function draw() {
+  function draw(focus) {
     if (!buffer) {
       renderer.render(scene, camera);
       return;
     }
     renderer.setRenderTarget(buffer);
     renderer.render(scene, camera);
+    params.subjectDepth.value = 0;
+    if (focus) {
+      v.copy(focus).applyMatrix4(camera.matrixWorldInverse);
+      const height = -v.z / camera.projectionMatrix.elements[5];
+      if (Math.abs(v.x) < height * camera.aspect + 4 && Math.abs(v.y) < height + 6)
+        params.subjectDepth.value = -v.z;
+    }
     v.copy(SUN).transformDirection(camera.matrixWorldInverse);
     const shining = v.z < -0.35 ? weatherLight.value.x * (1 - weatherLight.value.z) : 0;
     if (shining) v.applyMatrix4(camera.projectionMatrix);

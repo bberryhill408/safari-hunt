@@ -1,3 +1,4 @@
+import { secondaryMotion } from './wildlife-rig.js';
 import * as THREE from '../lib/three.module.min.js';
 import { rr } from './geo.js';
 import { ground, riverDist, riverX, collide, boom, cover, WATER, BOUND, lerp } from './world.js';
@@ -112,7 +113,9 @@ class Animal {
     // cull distance while the terrain behind it is still in clear view.
     this.root.visible = this.dead < 25 && (d < 260 || (!!looking && d < g.sightRange));
     const focused = looking && this.root.visible;
-    this.detail(d < (this.near ? 30 : 27) * (focused ? Math.max(2.2, g.zoom) : 1));
+    this.mesh.castShadow = d < 45 || !!focused;
+    const size = Math.min(1.7, Math.max(1, this.model.height * this.scale * 0.62));
+    this.detail(d < (this.near ? 30 : 27) * (focused ? Math.max(2.2, g.zoom * 1.35 * size) : 1));
     return focused;
   }
   set(s, t = 0) {
@@ -134,7 +137,6 @@ class Animal {
       dx = foe.x - p.x,
       dz = foe.z - p.z,
       d = Math.hypot(dx, dz);
-    this.mesh.castShadow = d < 45;
     const inSight = this.detailForView(g, d);
     if (this.dead) {
       this.dead += dt;
@@ -369,6 +371,7 @@ class Animal {
       T = this.age + this.fallSeed();
     if (this.kind === 'elephant') {
       this.elephantGait(dt, leg, T);
+      secondaryMotion(this, T);
       return;
     }
     if (croc) {
@@ -401,15 +404,23 @@ class Animal {
       const bend = Math.sin(Math.PI * swing) * (0.53 + 0.54 * gallop);
       // Rest angles describe the *forward* offset of the sculpted leg.
       // A positive X rotation on a hanging leg moves the foot back.
-      this.legs[i].rotation.x =
-        (m.rest[i] - Math.asin(stride * duty * sweep) - bend * (rear ? 0.46 : 0.34)) * this.gait;
+      // Some models were captured mid-stride. Bring splayed legs under
+      // the hips at rest while keeping a slight stagger between the feet.
+      const stance = m.biped ? 0 : Math.max(0, Math.abs(m.rest[i]) - 0.075) * Math.sign(m.rest[i]);
+      this.legs[i].rotation.x = lerp(
+        stance,
+        m.rest[i] - Math.asin(stride * duty * sweep) - bend * (rear ? 0.46 : 0.34),
+        this.gait,
+      );
       this.shins[i].rotation.x = bend * this.gait;
     }
     this.tilt.position.y = leg * this.gait * (-0.028 + Math.sin(2 * f) * (0.012 + 0.045 * gallop));
     this.tilt.rotation.x += Math.sin(f + 1.2) * 0.05 * gallop;
     this.tail.rotation.x = gallop * 0.35;
     this.tail.rotation.y = Math.sin(T * 1.7) * 0.25 * (Math.sin(T * 0.37) > 0 ? 1 : 0.2);
-    const eat = v < 0.15 && !this.goal && this.state === 'idle' && !this.spec.aggro ? 1 : 0;
+    const feeding = v < 0.15 && !this.goal && this.state === 'idle' && !this.spec.aggro;
+    const watch = Math.sin(T * 0.65 + 0.63 * Math.sin(T * 0.41)) > 0.65;
+    const eat = feeding && (!watch || this.kind === 'baboon') ? 1 : 0;
     this.graze = lerp(this.graze, eat, Math.min(1, dt * 2));
     if (this.kind === 'baboon') {
       // Resting baboons sit upright.
@@ -428,8 +439,10 @@ class Animal {
       Math.sin(f) * (0.02 + 0.03 * gallop) * Math.min(1, v) +
       Math.sin(T * 1.1) * 0.015 +
       (this.state === 'attack' ? 0.1 - this.lunge * 0.4 : 0);
-    if (!eat && v < 0.1) this.head.rotation.y = Math.sin(T * 0.6) * 0.35;
-    else this.head.rotation.y *= 0.9;
+    const glance = !eat && v < 0.1 ? Math.sin(T * 0.6) * 0.35 : 0;
+    this.head.rotation.y = lerp(this.head.rotation.y, glance, 1 - Math.exp(-dt * 7));
+    if (feeding && eat) this.head.rotation.x += 0.045 * this.graze * Math.sin(T * 3.7);
+    secondaryMotion(this, T);
   }
   // Elephants keep a four-beat gait even at speed. Advance phase by distance
   // and sweep each planted foot backwards at the body's forward speed.
@@ -447,10 +460,11 @@ class Animal {
       const sweep = phase < duty ? 0.5 - phase / duty : swing * swing * (3 - 2 * swing) - 0.5;
       const bend = Math.sin(Math.PI * swing) * (0.4 + pace * 0.2);
       this.legs[i].rotation.x =
-        (this.model.rest[i] - Math.asin(stride * duty * sweep) - bend * 0.35) * this.gait;
+        this.model.rest[i] * (0.85 + 0.15 * this.gait) -
+        (Math.asin(stride * duty * sweep) + bend * 0.35) * this.gait;
       this.shins[i].rotation.x = bend * this.gait;
     }
-    this.tilt.position.y = -leg * (0.025 + Math.cos(2 * this.phase) * 0.009) * this.gait;
+    this.tilt.position.y = -leg * (0.025 + Math.cos(2 * this.phase) * 0.009 * this.gait);
     this.tail.rotation.y = Math.sin(time * 1.7) * 0.16;
     this.head.rotation.x = Math.sin(2 * this.phase) * 0.025 * this.gait + Math.sin(time * 1.1) * 0.012;
   }

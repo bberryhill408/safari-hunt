@@ -108,24 +108,45 @@ export function groundLayer(scene, geometry, material, count, spacing, stride, p
   const wrapped = (x) => ((x % count) + count) % count;
   const o = new THREE.Object3D(),
     color = new THREE.Color();
+  const hidden = new THREE.Matrix4().makeScale(0.00001, 0.00001, 0.00001).setPosition(0, -100, 0);
   let lx = 1e9,
-    lz = 1e9;
+    lz = 1e9,
+    ex = 1e9,
+    ez = 1e9;
   return {
     mesh,
-    update(q) {
-      if (Math.hypot(q.x - lx, q.z - lz) < stride) return;
+    update(q, eye) {
+      if (Math.hypot(q.x - lx, q.z - lz) < stride && (!eye || Math.hypot(eye.x - ex, eye.z - ez) < stride))
+        return;
+      // Only populate a generous corridor through the subject when scoped.
+      // The vegetation stays on the same world grid while panning.
+      const dx = eye ? q.x - eye.x : 0,
+        dz = eye ? q.z - eye.z : 0;
+      const distance = Math.hypot(dx, dz);
+      const corridor = distance * (17 + 0.11 * distance);
+      if (eye) {
+        // Untouched cells must not render at the default origin.
+        if (lx === 1e9) for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, hidden);
+        ex = eye.x;
+        ez = eye.z;
+      }
       lx = q.x;
       lz = q.z;
       const ci = Math.round(q.x / spacing),
         cj = Math.round(q.z / spacing);
       for (let a = ci - count / 2; a < ci + count / 2; a++)
         for (let b = cj - count / 2; b < cj + count / 2; b++) {
+          if (
+            distance > 0 &&
+            Math.abs(((a + 0.5) * spacing - q.x) * dz - ((b + 0.5) * spacing - q.z) * dx) > corridor
+          )
+            continue;
           const k = wrapped(a) * count + wrapped(b);
           if (seen[k * 2] === a && seen[k * 2 + 1] === b) continue;
           seen[k * 2] = a;
           seen[k * 2 + 1] = b;
           if (place(a, b, o, color)) mesh.setColorAt(k, color);
-          else o.matrix.makeScale(0.00001, 0.00001, 0.00001).setPosition(0, -100, 0);
+          else o.matrix.copy(hidden);
           mesh.setMatrixAt(k, o.matrix);
         }
       mesh.instanceMatrix.needsUpdate = true;

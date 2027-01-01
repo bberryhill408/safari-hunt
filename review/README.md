@@ -2,6 +2,20 @@
 
 **[See the current graphics comparison](graphics/README.md)** for camp, wildlife, river and phone views.
 
+## Wildlife through the scope
+
+These are unedited in-game screenshots from the [previous desktop controls build](https://github.com/bberryhill408/safari-hunt/commit/abe6039c67d5840e35e210004f7822816dddfc39) and the wildlife update. Each pair uses the same animal location, zoom, weather, time of day and WebKit touch viewport (844 × 390). The test stages stationary animals on open ground and advances the simulation manually. It hides the temporary starting instructions. The captures show rendering detail. They cannot establish frame rate or battery use on a physical iPhone.
+
+| Previous build | Wildlife update |
+| --- | --- |
+| ![Zebra at 35×, 124 m before](graphics/zebra124-before.jpg) | ![Zebra at 35×, 124 m after](graphics/zebra124-after.jpg) |
+| ![Elephant at 30×, 173 m before](graphics/elephant174-before.jpg) | ![Elephant at 30×, 173 m after](graphics/elephant174-after.jpg) |
+| ![Lion at 24×, 88 m before](graphics/lion88-before.jpg) | ![Lion at 24×, 88 m after](graphics/lion88-after.jpg) |
+
+The [desktop view at 35×](graphics/zebra-desktop.jpg) shows the slight background blur on High in Chromium. WebKit, Low and Medium keep the single-pass view. The detailed meshes load in a worker and the scope can use up to four at a time. The [ostrich](graphics/ostrich32.jpg) uses a separate feather model with an updated neck, legs, eyes and beak.
+
+For a movement check, pan across a herd and let an animal leave the edge of the sight. Check that the grass stays in place, then watch the idle animals for grazing pauses, breathing and tail movement. Lower the scope near the truck to check that shadows return to the player.
+
 ## A Day in the Bush
 
 [Watch the opening film](../docs/film/reserve.mp4) or use the expand icon on the title screen. The 60-second loop uses 20 licensed clips to cover all 17 species in the game. The closing and opening frames are consecutive moments of the same lion portrait. The edit moves from sunrise and grazing animals into a closer encounter with a cheetah, then follows the herds down to water and out into the sunset.

@@ -1,17 +1,30 @@
+import { extendRig } from '../docs/js/wildlife-rig.js';
+import { readOcclusion } from '../docs/js/coat.js';
+import { portraitMesh, packGeometry, restoreGeometry } from '../docs/js/portrait.js';
+import { opticFocus } from '../docs/js/optics.js';
 import { herdPlayback } from '../docs/js/herd-motion.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Group, MeshBasicMaterial, Texture, Vector3 } from '../docs/lib/three.module.min.js';
+import {
+  Group,
+  PerspectiveCamera,
+  MeshBasicMaterial,
+  Texture,
+  Vector3,
+} from '../docs/lib/three.module.min.js';
 import { createAnimals } from '../docs/js/animals.js';
 import { models, unpack } from '../docs/js/assets.js';
 import { buildOstrich } from '../docs/js/ostrich.js';
 import { SPECIES } from '../docs/js/species.js';
 
+const shade = readOcclusion(readFileSync(new URL('../docs/assets/occlusion.bin', import.meta.url)));
 for (const kind of [...Object.keys(SPECIES), 'lioness']) {
   if (kind === 'ostrich') continue;
   const data = readFileSync(new URL('../docs/assets/' + kind + '.bin', import.meta.url));
   models[kind] = unpack(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  shade(kind, models[kind]);
+  extendRig(kind, models[kind]);
   models[kind].materials = [new MeshBasicMaterial()];
 }
 models.ostrich = buildOstrich(new Texture());
@@ -84,11 +97,13 @@ function footZ(a, height = 0.24) {
   }
   return sum / count;
 }
-test('a planted elephant foot holds its ground on both meshes', () => {
+test('a planted elephant foot holds its ground on all three meshes', () => {
   const a = elephant();
-  for (const near of [true, false])
+  const { near, far } = a.model.geos;
+  for (const geometry of [portraitMesh(near), near, far])
     for (const speed of [a.spec.walk, a.spec.run]) {
-      a.detail(near);
+      a.detail(geometry !== far);
+      a.mesh.geometry = geometry;
       a.gait = 1;
       a.phase = 0.2;
       a.speed = speed;
@@ -223,4 +238,78 @@ test('a planted zebra hoof stays on the same patch of ground through stance', ()
       const slip = Math.abs(footZ(a, 0.05) - before);
       assert.ok(slip < 0.045, 'zebra hoof slipped ' + slip + ' m');
     }
+});
+
+test('an unavailable shading file leaves a renderable, evenly lit animal', () => {
+  const data = readFileSync(new URL('../docs/assets/impala.bin', import.meta.url));
+  const model = unpack(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  readOcclusion(null)('impala', model);
+  for (const g of [model.geos.far, model.geos.near, portraitMesh(model.geos.near)]) {
+    assert.equal(g.attributes.occlusion.count, g.attributes.position.count);
+    assert.ok(g.attributes.occlusion.array.every((x) => x === 255));
+  }
+});
+
+test('every portrait keeps normalized skin weights, material groups and baked shade', () => {
+  for (const [kind, model] of Object.entries(models)) {
+    if (kind === 'ostrich') continue;
+    const base = model.geos.near;
+    const g = restoreGeometry(packGeometry(portraitMesh(restoreGeometry(packGeometry(base)))));
+    assert.equal(g.groups[0].count, base.groups[0].count * 4);
+    assert.equal(g.groups[1]?.count, base.groups[1]?.count, kind + ' mane');
+    const { position, skinIndex, skinWeight, occlusion } = g.attributes;
+    assert.equal(occlusion.count, position.count);
+    assert.ok(occlusion.array.some((v) => v < 180) && occlusion.array.some((v) => v > 245), kind);
+    assert.ok(g.index.array.every((i) => i < position.count));
+    assert.ok(skinIndex.array.every((i) => i < model.joints.length));
+    assert.ok(position.array.every(Number.isFinite));
+    for (let i = 0; i < skinWeight.array.length; i += 4) {
+      const w = skinWeight.array;
+      assert.equal(w[i] + w[i + 1] + w[i + 2] + w[i + 3], 255, kind + ' vertex ' + i);
+    }
+  }
+});
+
+test('high magnification spends a bounded detail budget only in the view and releases it when lowered', () => {
+  const camera = new PerspectiveCamera(2, 1.8, 0.15, 1000);
+  const view = opticFocus();
+  const line = animals.all.filter((a) => a.kind === 'zebra').slice(0, 8);
+  for (const [i, a] of line.entries()) {
+    a.place();
+    a.p.set(i * 0.38, 0, i === 7 ? 124 : -124);
+    a.detail(true);
+  }
+  models.zebra.geos.portrait = portraitMesh(models.zebra.geos.near);
+  const pos = camera.position.clone();
+  const focus = view(camera, line, 35);
+  assert.ok(focus && focus.z < 0);
+  assert.equal(line.filter((a) => a.mesh.geometry === a.model.geos.portrait).length, 4);
+  assert.equal(line[7].mesh.geometry, line[7].model.geos.near);
+  assert.ok(camera.position.equals(pos));
+  camera.rotation.y = Math.PI / 2;
+  assert.ok(view(camera, line, 35).equals(focus));
+  assert.ok(line.every((a) => a.mesh.geometry !== a.model.geos.portrait));
+  camera.rotation.y = Math.PI;
+  assert.ok(view(camera, line, 35).z > 0);
+  assert.equal(line[7].mesh.geometry, line[7].model.geos.portrait);
+  line[7].detail(false);
+  assert.equal(view(camera, line, 1), null);
+  assert.equal(line[7].mesh.geometry, line[7].model.geos.far);
+  assert.ok(line.every((a) => a.mesh.geometry !== a.model.geos.portrait));
+});
+
+test('elephant ear and trunk motion does not move a planted foot or the animal root', () => {
+  const a = elephant();
+  a.detail(true);
+  const start = a.p.clone();
+  a.animate(0, false);
+  const feet = footZ(a);
+  const pose = a.bones.map((b) => b.quaternion.clone());
+  for (let i = 0; i < 110; i++) {
+    a.age += dt;
+    a.animate(dt, false);
+  }
+  assert.ok(a.p.equals(start));
+  assert.ok(Math.abs(footZ(a) - feet) < 0.001);
+  for (const id of [12, 13, 14, 15]) assert.ok(pose[id].angleTo(a.bones[id].quaternion) > 1e-5);
 });

@@ -32,6 +32,7 @@ const store = {
   },
 };
 import { createControls } from './controls.js';
+import { opticFocus } from './optics.js';
 import { createCamera } from './camera.js';
 import { createSight } from './sight.js';
 import { createVehicle } from './vehicle.js';
@@ -1195,19 +1196,31 @@ function step(dt) {
   sky.update(mode === 'menu' ? 0 : dt, game.focus, quality);
   time.value = clock;
 }
+const focusOptic = opticFocus();
 function draw() {
-  world.update(game.focus, quality);
+  const focus = focusOptic(camera, animals.all, mode === 'play' ? cam.zoom : 1);
+  world.update(game.focus, quality, focus);
   contact();
-  const S = 84 / sun.shadow.mapSize.x;
+  const subject = focus || game.focus;
+  const extent = focus ? 18 : 42;
+  const shadow = sun.shadow.camera;
+  if (shadow.right !== extent) {
+    shadow.right = shadow.top = extent;
+    shadow.left = shadow.bottom = -extent;
+    shadow.updateProjectionMatrix();
+    sun.shadow.normalBias = focus ? 0.013 : 0.037;
+    sun.shadow.bias = focus ? -0.000105 : -0.00032;
+  }
+  const S = (2 * extent) / sun.shadow.mapSize.x;
   sun.target.position.set(
-    Math.round(game.focus.x / S) * S,
-    Math.round(game.focus.y),
-    Math.round(game.focus.z / S) * S,
+    Math.round(subject.x / S) * S,
+    Math.round(subject.y / S) * S,
+    Math.round(subject.z / S) * S,
   );
   sun.position.copy(sun.target.position).addScaledVector(SUN, 95);
   renderer.info.reset();
   reflectRiver(renderer, scene, camera, quality);
-  filmLight.draw();
+  filmLight.draw(focus);
   capturePhoto();
 }
 let desired = null,
