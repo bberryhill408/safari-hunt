@@ -2,6 +2,24 @@
 
 **[See the current graphics comparison](graphics/README.md)** for camp, wildlife, river and phone views.
 
+## Operator and sprint
+
+The images below show the actual skinned character from the game. Both versions use the same studio camera and lighting to make the differences easy to see. The [WebKit landscape run](graphics/operator-play.jpg) and [portrait view](graphics/operator-phone.jpg) show the operator at gameplay scale in camp.
+
+| Previous character | Updated operator |
+| --- | --- |
+| ![Hunter with the old hat and pack](graphics/ranger-before.jpg) | ![Operator from the front and back](graphics/operator.jpg) |
+| ![Carrier, helmet, eye protection, radio and slung rifle](graphics/operator-close.jpg) | ![The operator in mid-stride](graphics/operator-run.jpg) |
+
+This is a fictional contemporary operator. An [Iraq photo identified as Delta Force](https://www.americanspecialops.com/photos/delta-force/delta-force-iraq.php) informed the carrier and pouches. An [Army Special Forces photograph](https://www.americanspecialops.com/photos/special-forces/sf-cqb-stack.php) and Crye’s [carrier](https://www.cryeprecision.com/JPC-2-0) and [combat trousers](https://www.cryeprecision.com/G3-Combat-Pant) provided additional references for how fabric, webbing, headgear and knee pads fit. The art combines these references with the game’s existing weapons and character rig. The photographs remain on their original sites.
+
+- On desktop, hold Shift while moving, or double-tap W or ↑ and hold the second press. Let go to stop.
+- On a phone, push the stick to the rim until the gold RUN label appears. Ease back to walk. Try looking around with the other thumb while running.
+- Raise the scope or crouch to slow down. Keep moving and lower the scope or stand to resume running. Try entering the truck and returning to foot travel.
+- In a two-player game, look for a blue armband on your partner.
+
+The phone captures use a touch viewport in WebKit with manual simulation steps and the temporary starting hint hidden. Physical iPhone frame rate and touch feel still need a device playtest.
+
 ## Wildlife through the scope
 
 These are unedited in-game screenshots from the [previous desktop controls build](https://github.com/bberryhill408/safari-hunt/commit/abe6039c67d5840e35e210004f7822816dddfc39) and the wildlife update. Each pair uses the same animal location, zoom, weather, time of day and WebKit touch viewport (844 × 390). The test stages stationary animals on open ground and advances the simulation manually. It hides the temporary starting instructions. The captures show rendering detail. They cannot establish frame rate or battery use on a physical iPhone.

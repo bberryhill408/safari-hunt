@@ -422,6 +422,22 @@ body:not(.binoculars):not(.aiming) :is(#zoomIn,#zoomOut),
 }
 #stick.on { background: var(--glass) }
 #stick.on #knob { background: var(--gold) }
+.runCue { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); color: var(--ivory); filter: drop-shadow(0 1px 2px #091413); }
+.runCue::before, .runCue::after {
+  content: ""; display: block; width: 10px; height: 10px; transform: rotate(45deg);
+  border-top: 3px solid; border-left: 3px solid; margin-bottom: -6px;
+}
+.driving .runCue, .scoped .runCue, .binoculars .runCue { display: none }
+.sprinting #stick.on { border-color: var(--gold); box-shadow: inset 0 0 0 3px #efbb5059 }
+.sprinting .runCue { color: var(--gold); top: -21px }
+.sprinting #status::before {
+  content: "SPRINT"; display: block; font: bold 11px var(--mono); letter-spacing: .12em;
+  color: var(--gold); margin: 0 0 4px;
+}
+[data-touch] .sprinting #status::before { display: none }
+[data-touch] .sprinting #stick.on #knob::after {
+  content: "RUN"; color: #1e2115; font: 800 12px/50px var(--mono); text-shadow: none; display: block; text-align: center;
+}
 .driving #stick { height: 62px; border-radius: 32px; width: 130px }
 [data-touch][data-left] #actions { transform: scaleX(-1) }
 [data-touch][data-left] #actions button { transform: scaleX(-1) }

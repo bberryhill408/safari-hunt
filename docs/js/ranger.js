@@ -1,199 +1,139 @@
 import * as THREE from '../lib/three.module.min.js';
-import { Geo, mesh } from './geo.js';
-import { surfaceDetail } from './assets.js';
 import { noiseMap } from './materials.js';
+import { operatorKit } from './operator-kit.js';
 
-const canvas = '#a4824f',
-  leather = '#674027',
-  dark = '#38261c',
-  brass = '#dda962',
-  olive = '#746f4d';
-const cloth = surfaceDetail(
-  new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 }),
-  noiseMap,
-  {
-    scale: 3.8,
-    nap: 0.35,
-    wear: 1.65,
-  },
-);
-
-function bushHat() {
-  const hat = new Geo();
-  hat.loft(
-    [
-      [0, 0.17, 0.03, 0.194, 0.213],
-      [0, 0.18, 0.03, 0.198, 0.22],
-      [0, 0.184, 0.03, 0.125, 0.133],
-      [0, 0.242, 0.025, 0.116, 0.123],
-      [0, 0.263, 0.025, 0.106, 0.117],
-      [0, 0.269, 0.025, 0.078, 0.104],
-      [0, 0.251, 0.025, 0.045, 0.084],
-    ],
-    (x, y) => (y < 0.18 ? '#614326' : canvas),
-    { sides: 24, flat: true },
-  );
-  // Turn the brim up at the sides and down at the brow.
-  for (let i = 0; i < hat.p.length; i += 3) {
-    const x = hat.p[i],
-      z = hat.p[i + 2];
-    hat.p[i + 1] += Math.max(0, Math.abs(x) - 0.127) * 0.38 - Math.max(0, z - 0.16) * 0.2;
+// Retain the original anatomical face and neck. The cap, old headset,
+// facial hair cards and sunglasses occupy separate parts of the UV atlas.
+export function uniformGeometry(base) {
+  const p = base.attributes.position,
+    src = base.index.array,
+    indices = [];
+  for (let i = 0; i < src.length; i += 3) {
+    const a = src[i],
+      b = src[i + 1],
+      c = src[i + 2];
+    if (Math.min(p.getY(a), p.getY(b), p.getY(c)) > 1.522) {
+      const uv = base.attributes.uv;
+      if (uv.getX(a) > 0.25 || uv.getY(a) > 0.25) continue;
+    }
+    if (Math.min(Math.abs(p.getX(a)), Math.abs(p.getX(b)), Math.abs(p.getX(c))) > 0.649) continue;
+    indices.push(a, b, c);
   }
-  hat.loft(
-    [
-      [0, 0.184, 0.03, 0.127, 0.137],
-      [0, 0.206, 0.028, 0.124, 0.133],
-      [0, 0.211, 0.028, 0.123, 0.132],
-    ],
-    (x, y) => (y > 0.21 ? '#b78f5a' : dark),
-    { sides: 24, flat: true },
-  );
-  hat.box(0.025, 0.197, -0.105, 0.032, 0.022, 0.006, brass);
-  hat.box(0.025, 0.197, -0.109, 0.022, 0.012, 0.004, leather);
-  return mesh(hat, cloth);
+  const g = base.clone();
+  // Centre the face under the helmet and build out the jaw beneath the beard.
+  const q = g.attributes.position,
+    uv = g.attributes.uv;
+  for (let i = 0; i < q.count; i++) {
+    const y = q.getY(i);
+    if (y < 1.52 || uv.getX(i) > 0.25 || uv.getY(i) > 0.25) continue;
+    const beard =
+      THREE.MathUtils.smoothstep(q.getZ(i), -0.005, 0.069) *
+      (1 - THREE.MathUtils.smoothstep(y, 1.587, 1.638));
+    q.setXYZ(i, (q.getX(i) - 0.0076) * (1 + 0.27 * beard), y - 0.008 * beard, q.getZ(i) + 0.003 * beard);
+  }
+  g.clearGroups();
+  g.setIndex(indices);
+  return g;
 }
 
-function rucksack() {
-  const pack = new Geo();
-  const pockets = { sides: 12, flat: true };
-  // Stuffed canvas body, reinforced base, overlapping storm flap and fold.
-  pack.loft(
-    [
-      [0, -0.22, -0.178, 0.105, 0.066],
-      [0, -0.19, -0.184, 0.153, 0.091],
-      [0.002, -0.132, -0.189, 0.163, 0.096],
-      [-0.002, -0.072, -0.189, 0.154, 0.089],
-      [0, 0.046, -0.188, 0.16, 0.1],
-      [0, 0.122, -0.18, 0.145, 0.085],
-      [0, 0.158, -0.176, 0.116, 0.071],
-    ],
-    (x, y) => (y < -0.18 ? leather : y > 0.04 ? '#525135' : olive),
-    pockets,
-  );
-  pack.loft(
-    [
-      [0, 0.021, -0.203, 0.147, 0.096],
-      [0, 0.028, -0.21, 0.158, 0.102],
-      [0.005, 0.067, -0.206, 0.164, 0.105],
-      [0, 0.116, -0.191, 0.154, 0.099],
-      [0, 0.152, -0.179, 0.125, 0.08],
-    ],
-    (x, y) => (y < 0.026 ? dark : y < 0.04 ? '#b79c67' : '#908258'),
-    pockets,
-  );
-  pack.loft(
-    [
-      [0, -0.186, -0.266, 0.09, 0.025],
-      [0, -0.17, -0.268, 0.116, 0.043],
-      [0, -0.108, -0.272, 0.126, 0.054],
-      [0, -0.047, -0.272, 0.119, 0.048],
-      [0, -0.038, -0.272, 0.104, 0.026],
-    ],
-    (x, y) => (y < -0.17 || y > -0.06 ? '#5e492e' : canvas),
-    pockets,
-  );
-  pack.loft(
-    [
-      [0, -0.067, -0.276, 0.122, 0.052],
-      [0, -0.058, -0.277, 0.127, 0.056],
-      [0, -0.026, -0.267, 0.124, 0.052],
-      [0, -0.019, -0.266, 0.112, 0.036],
-    ],
-    (x, y) => (y < -0.06 ? leather : '#b39260'),
-    pockets,
-  );
-
-  // Compressed bedroll with a lighter hem and two cinch straps.
-  pack.loft(
-    [
-      [-0.201, 0.186, -0.195, 0.041],
-      [-0.195, 0.186, -0.195, 0.055],
-      [-0.168, 0.187, -0.195, 0.061],
-      [-0.112, 0.187, -0.195, 0.052],
-      [-0.067, 0.186, -0.195, 0.061],
-      [0.042, 0.187, -0.195, 0.063],
-      [0.113, 0.188, -0.195, 0.053],
-      [0.166, 0.189, -0.195, 0.06],
-      [0.191, 0.189, -0.195, 0.055],
-      [0.198, 0.189, -0.195, 0.04],
-    ],
-    (x, y) => (Math.abs(x) > 0.19 ? '#b08d58' : y < 0.17 ? '#866541' : '#d6b87f'),
-    { sides: 14, flat: true },
-  );
-  pack.loft(
-    [
-      [-0.187, 0.177, -0.249, 0.005],
-      [0, 0.177, -0.257, 0.005],
-      [0.185, 0.177, -0.249, 0.005],
-    ],
-    '#957242',
-  );
-  for (const s of [-1, 1]) {
-    pack.loft(
-      [
-        [s * 0.097, 0.187, -0.195, 0.058],
-        [s * 0.122, 0.187, -0.195, 0.058],
-      ],
-      leather,
-      pockets,
-    );
-    pack.box(0.109 * s, 0.188, -0.253, 0.029, 0.021, 0.007, brass);
-    pack.box(0.109 * s, 0.188, -0.257, 0.018, 0.011, 0.005, dark);
-    // Continuous shoulder webbing and a pair of outside pockets.
-    pack.loft(
-      [
-        [s * 0.105, 0.074, -0.23, 0.024],
-        [s * 0.13, 0.201, -0.086, 0.023],
-        [s * 0.13, 0.222, 0.004, 0.023],
-        [s * 0.128, 0.17, 0.104, 0.023],
-        [s * 0.121, -0.09, 0.116, 0.02],
-      ],
-      dark,
-    );
-    pack.loft(
-      [
-        [s * 0.143, -0.18, -0.185, 0.032, 0.043],
-        [s * 0.151, -0.152, -0.188, 0.045, 0.06],
-        [s * 0.154, -0.087, -0.188, 0.048, 0.059],
-        [s * 0.153, -0.027, -0.188, 0.043, 0.055],
-        [s * 0.15, -0.015, -0.188, 0.033, 0.047],
-      ],
-      (x, y) => (y < -0.16 || y > -0.08 ? '#504732' : olive),
-    );
-    pack.loft(
-      [
-        [s * 0.15, -0.058, -0.191, 0.048, 0.063],
-        [s * 0.152, -0.047, -0.191, 0.05, 0.066],
-        [s * 0.15, -0.014, -0.19, 0.044, 0.059],
-        [s * 0.147, -0.003, -0.19, 0.033, 0.049],
-      ],
-      (x, y) => (y < -0.05 ? dark : '#8c794e'),
-    );
-
-    // Straps conform to the pouch, from the roll to the bottom seam.
-    pack.loft(
-      [
-        [0.101 * s, 0.172, -0.236, 0.014, 0.005],
-        [0.089 * s, 0.12, -0.273, 0.014, 0.006],
-        [0.08 * s, 0.069, -0.297, 0.014, 0.006],
-        [0.077 * s, -0.026, -0.317, 0.014, 0.006],
-        [0.075 * s, -0.08, -0.321, 0.014, 0.006],
-        [0.073 * s, -0.151, -0.314, 0.014, 0.006],
-        [0.071 * s, -0.178, -0.302, 0.012, 0.005],
-      ],
-      leather,
-    );
-    pack.box(s * 0.076, -0.069, -0.328, 0.036, 0.034, 0.008, brass);
-    pack.box(s * 0.076, -0.069, -0.333, 0.024, 0.02, 0.007, dark);
-    pack.box(s * 0.076, -0.069, -0.337, 0.005, 0.023, 0.004, brass);
+// The pack is removable, so it remains a separate draw in the same bake.
+export function shadeOperator({ uniform, gear, pack }, data) {
+  const parts = [uniform, gear, pack];
+  const size = parts.reduce((sum, part) => sum + part.attributes.position.count, 0);
+  let offset = 0;
+  for (const part of parts) {
+    const count = part.attributes.position.count;
+    // If an older cached asset has a different vertex count, render it
+    // without the bake until the next load.
+    const values =
+      data?.byteLength === size ? new Uint8Array(data, offset, count) : new Uint8Array(count).fill(255);
+    part.setAttribute('ambient', new THREE.BufferAttribute(values, 1, true));
+    offset += count;
   }
-  return mesh(pack, cloth);
 }
 
-// Rigid accessories follow the hunter's head and chest bones independently.
+// Bind-space printing keeps the camouflage attached at the elbows and
+// knees. Use the original map for fold shadows, stitching and boot laces.
+function uniformMaterial(map, fabric) {
+  const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.88, envMapIntensity: 0.58 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWeave = noiseMap;
+    shader.uniforms.uFabric = { value: fabric };
+    shader.vertexShader =
+      'attribute float ambient; varying float vCrease; varying vec3 vCloth;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvCloth=position;vCrease=ambient;',
+      );
+    shader.fragmentShader =
+      'uniform sampler2D uWeave,uFabric; varying float vCrease;varying vec3 vCloth;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+        vec3 cloth=texture2D(map,vMapUv).rgb;
+        vec2 uv=vec2(vCloth.x+.62*vCloth.z,vCloth.y-.34*vCloth.z+.3*vCloth.x);
+        vec4 smallCloth=texture2D(uWeave,uv*vec2(8.7,12.3));
+        float light=dot(cloth,vec3(.31,.57,.12));
+        vec2 clothTile=1.-abs(mod(uv*vec2(1.33,1.51)+.44,2.)-1.);
+        vec3 base=texture2D(uFabric,vec2(.014,.514)+.472*clothTile).rgb;
+        float boot=1.-smoothstep(.206,.238,vCloth.y);
+        base*=vec3(.93,1.09,.96)*clamp(.47+4.2*light,.44,1.43)*(.73+.4*smallCloth.g);
+        base=mix(base,vec3(.235,.159,.091)*clamp(.29+light*3.5,.16,1.6),boot);
+        diffuseColor.rgb=base*(.7+.3*smoothstep(.01,.39,vCloth.y));
+        if(vMapUv.x<.25&&vMapUv.y<.25&&vCloth.y>1.515){
+          // Short sun-bleached beard. Curve the growth line from the ears
+          // below the cheek bones and leave the lips and nose uncovered.
+          float x=abs(vCloth.x),y=vCloth.y-1.6,z=vCloth.z;
+          vec2 grain=vec2(vCloth.x+.41*z,y+.37*z);
+          vec4 stubble=texture2D(uWeave,grain*vec2(12.,4.5));
+          float beardEdge=-.003+.053*smoothstep(.02,.075,x);
+          float beard=1.-smoothstep(beardEdge-.009,beardEdge+.009,y+.015*(stubble.r-.5));
+          float lip=1.-smoothstep(.005,.011,abs(y-.005+2.*x*x));
+          float moustache=(1.-smoothstep(.015,.026,y+x*.19))*(1.-smoothstep(.022,.042,x));
+          beard=max(beard,moustache)*(1.-lip*(1.-smoothstep(.016,.024,x)));
+          beard*=smoothstep(-.01,.055,z);
+          float fade=smoothstep(-.005,.036,y+.024*sin(vCloth.x*32.)+.018*stubble.g);
+          beard=max(beard,fade*(1.-smoothstep(-.034,.023,z)));
+          float sunShade=1.-.46*smoothstep(.049,.099,y);
+          vec3 skin=cloth*vec3(.74,.66,.57)*(.75+.43*smallCloth.g)*sunShade;
+          vec3 bristles=vec3(.068,.047,.034)*(.17+stubble.g*stubble.g*2.65)*(.68+stubble.r);
+          diffuseColor.rgb=mix(skin,bristles,beard*.97);
+        }
+        diffuseColor.rgb*=.38+.62*vCrease;
+      `,
+      );
+  };
+  mat.customProgramCacheKey = () => 'operator-ripstop';
+  return mat;
+}
+
+let shared;
 export function outfit(hunter) {
-  hunter.head.add(bushHat());
-  const bag = rucksack();
-  hunter.bones[1].add(bag);
-  return bag;
+  const { skin, model, partner } = hunter;
+  if (!shared) {
+    shared = {
+      uniform: uniformGeometry(skin.geometry),
+      material: uniformMaterial(model.map, model.fabric),
+      ...operatorKit(model.joints, model.fabric),
+    };
+    shadeOperator(shared, model.occlusion);
+  }
+  skin.geometry = shared.uniform;
+  skin.material = shared.material;
+  const kit = new THREE.SkinnedMesh(shared.gear, shared.trim);
+  kit.name = 'Operator equipment';
+  kit.bind(skin.skeleton, skin.bindMatrix);
+  kit.frustumCulled = false;
+  kit.castShadow = kit.receiveShadow = true;
+  hunter.body.add(kit);
+  const pack = new THREE.Mesh(shared.pack, shared.trim);
+  pack.castShadow = pack.receiveShadow = true;
+  hunter.bones[1].add(pack);
+  // Identify a teammate with a blue band instead of tinting their whole body.
+  if (partner) {
+    const band = new THREE.Mesh(shared.band, shared.blue);
+    hunter.bones[3].add(band);
+  }
+  hunter.slung.position.set(-0.058, -0.131, -0.312);
+  return pack;
 }

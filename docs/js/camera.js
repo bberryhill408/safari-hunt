@@ -214,6 +214,8 @@ export function createCamera(camera, man, car, gun, game, settings, input = {}) 
           // same angular field inside that circle after rotating the phone.
           const aspect = input.touch && cam.lens === 'rifle' ? Math.min(1, camera.aspect) : 1;
           fov = lensFov(cam.zoom * aspect);
+        } else {
+          fov += (man.effort || 0) * 5 * motion;
         }
         // Move along the existing ray so an animal under the dot stays there.
         const throughLens = gun.optics || (gun.aim && gun.kind === 'rifle');

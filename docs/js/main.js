@@ -361,6 +361,9 @@ const motion = interpolator(
   [
     truck.root,
     hunter.root,
+    hunter.body,
+    hunter.arms,
+    ...hunter.bones,
     camera,
     raid.truck.root,
     ...raid.gang.map((g) => g.root),
@@ -409,7 +412,9 @@ function reset(saved = null) {
     duck: 0,
     shotT: 0,
     phase: 0,
-    foot: 0,
+    running: false,
+    effort: 0,
+    landing: null,
   });
   raid.reset();
   raid.count = saved?.raidCount ?? 0;
@@ -490,7 +495,7 @@ function start(continuing = false, explorer = false, racing = false) {
   else if (!input.touch && !game.explorer) say(controls.desktopHint(), '', 5000);
   else if (saved) say('Expedition resumed');
   else if (game.explorer) say('No threats · Photograph all 17 species');
-  else say('Left thumb to move · Drag Fire to aim, release to shoot');
+  else say('Push the stick to the rim to run · Drag Fire to aim');
   step(TICK);
   motion.before();
   save();
@@ -674,6 +679,9 @@ function setDriving(on, quiet = false) {
     mapT = 0;
   }
   game.driving = on;
+  man.running = false;
+  man.effort = 0;
+  document.body.classList.remove('sprinting');
   aim(false);
   optics(false);
   gun.fire = false;
@@ -1077,6 +1085,7 @@ function updatePlay(dt) {
     distanceThisTick = Math.min(0.6, Math.hypot(car.p.x - x, car.p.z - z));
   } else {
     walk(dt, input.x, input.y);
+    document.body.classList.toggle('sprinting', man.running);
     distanceThisTick = 0;
   }
   if (game.trial && trial.update(dt, car)) {
@@ -1159,6 +1168,10 @@ function step(dt) {
     cam.aimPitch = -Math.asin(direction.y);
   }
   poseHunter(dt, mode, clock);
+  if (mode === 'play' && !game.driving && man.landing != null) {
+    sfx.step(man.p.y < WATER - 0.45, input.crouch);
+    if (man.running && man.p.y > WATER) effects.footfall(man.landing);
+  }
   hunter.root.visible =
     mode !== 'menu' &&
     !(input.cursor && cam.lens) &&

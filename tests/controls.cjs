@@ -305,6 +305,34 @@ async function mobile(browser, engine) {
       },
       [key, from, travel],
     );
+  // Run without taking the right thumb away from the view. The sprint
+  // threshold is lower on the return stroke so minor drift is harmless.
+  const runner = { ...(await center(p, 'stick')), id: 54 };
+  const r = (await p.locator('#stick').boundingBox()).width * 0.38;
+  const pull = async (amount) => {
+    const f = { ...runner, y: runner.y - r * amount };
+    await send(cdp ? 'touchMove' : 'pointermove', [f]);
+    await p.waitForFunction(
+      (v) => {
+        dbg.step(1 / 60);
+        return Math.abs(dbg.input.y - v) < 0.055;
+      },
+      Math.min(1, (amount - 0.09) / 0.91),
+    );
+  };
+  await send(cdp ? 'touchStart' : 'pointerdown', [runner]);
+  await pull(0.56);
+  assert.equal((await step(p)).input.sprint, false);
+  await pull(1.1);
+  await step(p, 10);
+  assert.ok(await p.evaluate(() => dbg.man.running && document.body.classList.contains('sprinting')));
+  await pull(0.77);
+  assert.ok((await step(p)).input.sprint);
+  await pull(0.48);
+  assert.equal((await step(p)).input.sprint, false);
+  await send(cdp ? 'touchEnd' : 'pointerup', cdp ? [] : [runner]);
+  await step(p, 20);
+  assert.equal(await p.evaluate(() => dbg.man.running || dbg.man.speed > 0.1), false);
   // A thumb can raise the scope and steer it in the same gesture.
   const before = (await step(p)).yaw;
   const finger = { ...(await center(p, 'aim')), id: 1 };

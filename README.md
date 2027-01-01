@@ -42,7 +42,7 @@ Safari and Explorer share a checkpoint. The game saves it every five seconds and
 
 | Action | Desktop | Touch, default layout |
 | --- | --- | --- |
-| Walk or sprint | WASD or arrows, hold left Shift to sprint | Drag on the left, push to the rim to sprint |
+| Walk or sprint | WASD or arrows. Hold either Shift, or double-tap W or ↑ and hold the second press to sprint. | Drag on the left. Push the stick to the rim to run and ease back to walk. |
 | Look | Move the mouse or slide one finger on the trackpad to turn 360° | Swipe on the right |
 | Aim, shoot or take a photo | Space toggles the sight. Hold right-click for momentary aim. Left-click to fire or take a photo at the center dot. | Drag from the sight to aim. Tap Fire or drag it and release to shoot. |
 | Zoom, binoculars | Spread or pinch on the trackpad, or scroll the wheel while aiming. B toggles binoculars. | Pinch in the rifle scope or tap + / −. Tap the binoculars icon for binoculars. |
@@ -97,6 +97,8 @@ The two-client test starts its own server and checks the invitation, movement, s
 
 ## Where to tune the game
 
+- `stride.js` links the foot positions and landing sounds to ground distance. `movement.js` controls acceleration, stance and sprint speed. The [operator comparison](review/README.md#operator-and-sprint) shows the character and the controls.
+- `operator-kit.js` builds the equipment on the original skeleton. `ranger.js` fits the uniform, gear and backpack and shades them with the fabric atlas. After changing those meshes, run `node tools/bake-operator.mjs` to regenerate `docs/assets/operator-ao.bin`.
 - `simulation.js` runs physics at 60 Hz with bounded catch-up and interpolated render transforms. `chassis.js` handles tyre contact, grip, braking, steering and suspension. `vehicle.js` handles the truck's visual effects. Body lean is limited to keep the truck recoverable.
 - `terrain.js` supplies shared road paths, elevations and surface types for driving, wildlife, the map and the timed route. `world.js`, `materials.js`, `landmarks.js` and `atmosphere.js` build and light the reserve.
 - `optics.js` picks up to four high-detail animals in the local camera view. `portrait-worker.js` builds a shared curved mesh for each packed species. The normal close mesh remains available while it loads. `wildlife-rig.js` adds secondary joints and `coat.js` shades fur and skin. After replacing a packed animal, run `node tools/bake-occlusion.mjs` and commit the regenerated `docs/assets/occlusion.bin`.

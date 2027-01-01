@@ -30,6 +30,14 @@ export function createControls(actions) {
   const contacts = new Map(),
     keys = new Set();
   const playing = () => actions.mode() === 'play' && !$('duoPanel').open;
+  let lastForward = -Infinity,
+    lastKey,
+    doubleRun = false;
+  // Mirror the default Shift binding unless the other Shift has a custom action.
+  const alternateShift = () => {
+    const other = bindings.sprint === 'ShiftLeft' ? 'ShiftRight' : 'ShiftLeft';
+    return bindings.sprint.startsWith('Shift') && !Object.values(bindings).includes(other) ? other : null;
+  };
   let joy = null,
     pinch = null,
     mouseDown = false,
@@ -93,6 +101,9 @@ export function createControls(actions) {
     root.removeAttribute('data-pinch');
     showTurn(0);
     keys.clear();
+    lastForward = -Infinity;
+    doubleRun = false;
+    document.body.classList.remove('sprinting');
     wheel = keySteer = 0;
     gestureScale = null;
     input.mouseLook = !input.touch && !settings.freeCursor;
@@ -376,7 +387,11 @@ export function createControls(actions) {
   addEventListener('keydown', (e) => {
     if ($('preferences').open || $('duoPanel').open || e.metaKey || e.altKey) return;
     if (e.repeat) {
-      if (playing() && (aliases[e.code] || Object.values(bindings).includes(e.code))) e.preventDefault();
+      if (
+        playing() &&
+        (aliases[e.code] || Object.values(bindings).includes(e.code) || e.code === alternateShift())
+      )
+        e.preventDefault();
       return;
     }
     if (e.code === bindings.map && document.body.classList.contains('atlas')) {
@@ -390,14 +405,25 @@ export function createControls(actions) {
       return;
     }
     if (!playing()) return;
-    const key = aliases[e.code] || Object.keys(bindings).find((k) => bindings[k] === e.code);
+    const key =
+      aliases[e.code] ||
+      Object.keys(bindings).find((k) => bindings[k] === e.code) ||
+      (e.code === alternateShift() ? 'sprint' : null);
     if (!key) return;
     e.preventDefault();
+    if (key === 'moveUp' && !actions.driving() && !keys.has(bindings.moveUp) && !keys.has('ArrowUp')) {
+      doubleRun = lastKey === e.code && e.timeStamp - lastForward < 290;
+      lastKey = e.code;
+      lastForward = doubleRun ? -Infinity : e.timeStamp;
+    }
     keys.add(e.code);
     if (!input.touch && !settings.freeCursor) input.mouseLook = true;
     command(key === 'handbrake' && !actions.driving() ? 'aim' : key);
   });
-  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    if (!keys.has(bindings.moveUp) && !keys.has('ArrowUp')) doubleRun = false;
+  });
 
   function moveStick(x, y) {
     const dx = x - joy.ox,
@@ -405,6 +431,8 @@ export function createControls(actions) {
     const length = Math.hypot(dx, dy),
       radius = joy.radius;
     const fraction = dead(Math.min(length / radius, 1), 0.09);
+    // A little slack keeps a running thumb from alternating between speeds.
+    joy.running = fraction >= (joy.running ? 0.67 : 0.82);
     joy.x = (dx / (length || 1)) * fraction;
     joy.y = (-dy / (length || 1)) * fraction;
     knob.style.transform = 'translate(' + joy.x * 39 + 'px,' + -joy.y * 39 + 'px)';
@@ -612,7 +640,11 @@ export function createControls(actions) {
       brake = false,
       gas = false,
       handbrake = driving && keys.has(bindings.handbrake);
-    let sprint = keys.has(bindings.sprint) || Math.hypot(x, y) > 0.87;
+    let sprint =
+      keys.has(bindings.sprint) ||
+      ((keys.has('ShiftLeft') || keys.has('ShiftRight')) && keys.has(alternateShift())) ||
+      doubleRun ||
+      !!joy?.running;
     for (const p of contacts.values()) {
       if (scoped && !pinch && canSteer(p)) {
         const settled = Math.abs(p.pendingX) + Math.abs(p.pendingY) < 0.08;
@@ -687,15 +719,16 @@ export function createControls(actions) {
     input.x = clamp(x);
     input.y = clamp(y);
     input.handbrake = handbrake;
-    input.sprint = sprint;
+    input.sprint = !driving && sprint;
     input.fire = !!fire && !driving;
   }
   function desktopHint() {
     const aim = bindings.handbrake.replace(/^(Key|Digit)/, '');
     if (actions.driving()) return 'Arrows to drive · ' + aim + ' to handbrake · Mouse to look';
-    if (settings.freeCursor) return 'Point to aim · Middle drag to look · Click to fire';
+    const sprint = bindings.sprint.replace(/^(Key|Digit)/, '').replace(/^Shift(Left|Right)$/, 'Shift');
+    if (settings.freeCursor) return sprint + ' to run · Point to aim · Middle drag to look · Click to fire';
     const movement = bindings.moveUp === 'KeyW' ? 'WASD or arrows' : 'Arrows';
-    return movement + ' to move · Mouse to look · ' + aim + ' to aim · Click to fire';
+    return movement + ' to move · ' + sprint + ' to run · Mouse to look · ' + aim + ' to aim · Click to fire';
   }
   return { input, settings, reset, update, lock, desktopHint };
 }

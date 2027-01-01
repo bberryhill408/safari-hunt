@@ -107,5 +107,13 @@ export function skinned(m, lod = 'near', materials = m.materials) {
   return { mesh, bones };
 }
 export async function loadGear() {
-  await Promise.all(['hunter', 'poacher', 'ar15', 'ak', 'truck'].map(async n => { const [b, map] = await Promise.all([bytes(n + '.bin'), texture(n + '.jpg', { repeat: true })]); models[n] = { ...unpack(b), map }; }));
+  await Promise.all(['hunter', 'poacher', 'ar15', 'ak', 'truck'].map(async n => {
+    const [b, map, fabric, occlusion] = await Promise.all([
+      bytes(n + '.bin'),
+      texture(n + '.jpg', { repeat: true }),
+      n === 'hunter' ? texture('field-kit.jpg', { aniso: 4 }) : null,
+      n === 'hunter' ? bytes('operator-ao.bin') : null,
+    ]);
+    models[n] = { ...unpack(b), map, fabric, occlusion };
+  }));
 }
